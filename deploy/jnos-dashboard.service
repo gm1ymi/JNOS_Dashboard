@@ -1,0 +1,26 @@
+[Unit]
+Description=JNOS 2.0 Web Dashboard (Read-Only)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=jnosuser
+Group=jnosuser
+WorkingDirectory=/home/jnosuser/JNOS_Dashboard
+EnvironmentFile=-/home/jnosuser/JNOS_Dashboard/.env
+ExecStart=/usr/bin/node server.js
+Restart=on-failure
+RestartSec=5
+
+# Read-only security hardening
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=read-only
+ReadOnlyPaths=/jnos
+# Uncomment below if STATS_DATA_PATH points inside ./data:
+# ReadWritePaths=/home/jnosuser/JNOS_Dashboard/data
+
+[Install]
+WantedBy=multi-user.target

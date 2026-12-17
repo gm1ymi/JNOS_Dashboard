@@ -1,10 +1,15 @@
 {
   "name": "jnos-dashboard",
-  "version": "1.0.0",
-  "description": "Real-time web dashboard for JNOS 2.0 packet radio software",
+  "version": "2.0.0",
+  "description": "Strictly read-only real-time web dashboard for JNOS 2.0 packet radio software",
   "main": "server.js",
+  "engines": {
+    "node": ">=20.0.0"
+  },
   "scripts": {
-    "start": "node server.js"
+    "start": "node server.js",
+    "test": "node --test test/*.test.js",
+    "sim": "node scripts/simulate.js"
   },
   "dependencies": {
     "express": "^4.19.2",

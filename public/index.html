@@ -1,0 +1,317 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="phosphor">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>JNOS 2.0 Status Terminal</title>
+    <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+    <header class="header">
+        <div class="header-brand">
+            <strong id="station-title">JNOS 2.0 Web Console</strong>
+            <span class="badge badge-readonly" title="Strictly read-only monitoring view">RO</span>
+        </div>
+
+        <div class="header-metrics">
+            <span id="uptime" class="metric" title="JNOS uptime synced from AxHeardFile">Uptime: --</span>
+            <span id="ax25-status" class="metric metric-clickable" title="Click to view active AX.25 links">AX.25: none</span>
+            <span id="mbox-users" class="metric" title="No active MBox users">MBox Users: 0</span>
+            <span id="spool-badge" class="metric badge-hidden" title="Pending outbound mqueue / held mail">Queue: 0</span>
+            <span id="health-badge" class="metric metric-clickable" title="Click to view system health">Health: --</span>
+        </div>
+
+        <div class="header-controls">
+            <select id="theme-select" class="ctrl-select" aria-label="Color theme" title="Switch CRT theme">
+                <option value="phosphor">Phosphor Green</option>
+                <option value="amber">Amber CRT</option>
+                <option value="dark">Modern Dark</option>
+            </select>
+            <button id="alerts-btn" class="ctrl-btn" type="button" title="Configure local browser alerts">Alerts</button>
+            <span id="conn-status" class="conn-dot disconnected" title="Connecting...">●</span>
+            <span class="credit">vibe coded by K1YMI</span>
+        </div>
+    </header>
+
+    <main class="dashboard-grid" id="dashboard-grid">
+        <!-- Panel 1: System Console -->
+        <section class="panel" id="panel-console">
+            <div class="panel-header">
+                <h2>System Console</h2>
+                <div class="panel-actions">
+                    <button id="console-history-btn" class="ctrl-btn" type="button" title="Browse past daily JNOS logs">History</button>
+                    <button id="console-pause-btn" class="ctrl-btn" type="button" title="Pause live scrolling">Pause</button>
+                    <button id="console-clear-btn" class="ctrl-btn" type="button" title="Clear visible console buffer">Clear</button>
+                    <button class="ctrl-btn maximize-btn" data-panel="panel-console" type="button" title="Maximize panel (Esc to restore)">⤢</button>
+                </div>
+            </div>
+            <div class="panel-toolbar">
+                <div class="chip-group" id="console-category-chips">
+                    <button class="chip active" data-category="all" type="button">All</button>
+                    <button class="chip" data-category="system" type="button">Sys</button>
+                    <button class="chip chip-bbs" data-category="bbs" type="button">BBS</button>
+                    <button class="chip chip-ax25" data-category="ax25" type="button">AX.25</button>
+                    <button class="chip chip-tcp" data-category="tcp" type="button">TCP</button>
+                </div>
+                <input id="console-search" class="ctrl-input" type="search" placeholder="Filter console..." aria-label="Filter system console">
+            </div>
+            <div class="panel-content" id="console-log"></div>
+            <button id="console-jump-pill" class="jump-pill hidden" type="button">Paused — Jump to Live ↓</button>
+        </section>
+
+        <!-- Panel 2: AX.25 Trace -->
+        <section class="panel" id="panel-trace">
+            <div class="panel-header">
+                <h2>AX.25 Trace</h2>
+                <div class="panel-actions">
+                    <button id="trace-pause-btn" class="ctrl-btn" type="button" title="Pause trace scrolling">Pause</button>
+                    <button id="trace-export-btn" class="ctrl-btn" type="button" title="Download filtered trace lines as .txt">Export</button>
+                    <button id="trace-clear-btn" class="ctrl-btn" type="button" title="Clear visible trace buffer">Clear</button>
+                    <button class="ctrl-btn maximize-btn" data-panel="panel-trace" type="button" title="Maximize panel (Esc to restore)">⤢</button>
+                </div>
+            </div>
+            <div class="panel-toolbar">
+                <select id="trace-iface-filter" class="ctrl-select" aria-label="Filter trace by interface">
+                    <option value="all">All Ports</option>
+                </select>
+                <label class="ctrl-check" title="Hide unconnected UI beacon frames">
+                    <input id="trace-hide-ui" type="checkbox">
+                    <span>Hide UI</span>
+                </label>
+                <input id="trace-search" class="ctrl-input" type="search" placeholder="Filter callsign/frame..." aria-label="Filter AX.25 trace">
+            </div>
+            <div class="panel-content" id="trace-log"></div>
+            <button id="trace-jump-pill" class="jump-pill hidden" type="button">Paused — Jump to Live ↓</button>
+        </section>
+
+        <!-- Panel 3: JHeard / Links & NETROM / Traffic -->
+        <section class="panel" id="panel-mheard">
+            <div class="panel-header">
+                <div class="tab-bar" role="tablist" data-tab-group="left-bottom">
+                    <button class="tab-btn active" data-tab="tab-jheard" type="button" role="tab">JHeard List</button>
+                    <button class="tab-btn" data-tab="tab-netrom" type="button" role="tab">Links &amp; NET/ROM <span id="links-count-pill" class="mini-pill">0</span></button>
+                    <button class="tab-btn" data-tab="tab-charts" type="button" role="tab">Traffic &amp; Stats</button>
+                </div>
+                <div class="panel-actions">
+                    <button class="ctrl-btn maximize-btn" data-panel="panel-mheard" type="button" title="Maximize panel (Esc to restore)">⤢</button>
+                </div>
+            </div>
+
+            <!-- Sub-tab 3A: JHeard -->
+            <div class="tab-pane active" id="tab-jheard" data-tab-group="left-bottom">
+                <div class="panel-toolbar">
+                    <div class="chip-group" id="mheard-iface-chips">
+                        <button class="chip active" data-iface="all" type="button">All Ports</button>
+                    </div>
+                    <input id="mheard-search" class="ctrl-input" type="search" placeholder="Find callsign..." aria-label="Filter JHeard callsign">
+                </div>
+                <div class="panel-content">
+                    <table class="data-table sortable-table">
+                        <thead>
+                            <tr>
+                                <th data-sort="callsign" class="sortable">Callsign <span class="sort-ind"></span></th>
+                                <th data-sort="interface" class="sortable">Interface <span class="sort-ind"></span></th>
+                                <th data-sort="ageSeconds" class="sortable active-sort">Time <span class="sort-ind">▲</span></th>
+                                <th data-sort="bytes" class="sortable"><span id="mheard-metric-header">Bytes</span> <span class="sort-ind"></span></th>
+                            </tr>
+                        </thead>
+                        <tbody id="mheard-body"></tbody>
+                    </table>
+                </div>
+            </div>
+
+            <!-- Sub-tab 3B: Active AX.25 Links & NET/ROM Nodes -->
+            <div class="tab-pane" id="tab-netrom" data-tab-group="left-bottom">
+                <div class="panel-content split-sections">
+                    <div class="sub-section">
+                        <h3>Active AX.25 Links</h3>
+                        <table class="data-table">
+                            <thead>
+                                <tr>
+                                    <th>Link</th>
+                                    <th>Port</th>
+                                    <th>Ver</th>
+                                    <th>State</th>
+                                    <th>Frames</th>
+                                    <th>Idle</th>
+                                </tr>
+                            </thead>
+                            <tbody id="ax25-links-body">
+                                <tr><td colspan="6" class="muted">No active AX.25 connected-mode links</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                    <div class="sub-section">
+                        <h3>NET/ROM Nodes &amp; Routes <span id="netrom-count" class="muted">(0)</span></h3>
+                        <table class="data-table">
+                            <thead>
+                                <tr>
+                                    <th>Alias</th>
+                                    <th>Callsign</th>
+                                    <th>Qual</th>
+                                    <th>Neighbor</th>
+                                    <th>Port</th>
+                                    <th>Source</th>
+                                </tr>
+                            </thead>
+                            <tbody id="netrom-body">
+                                <tr><td colspan="6" class="muted">Waiting for NET/ROM broadcasts or node dump...</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Sub-tab 3C: Traffic & Daily Stats -->
+            <div class="tab-pane" id="tab-charts" data-tab-group="left-bottom">
+                <div class="panel-content">
+                    <div class="stats-cards" id="today-stats-cards"></div>
+                    <h3 class="section-heading">24h Per-Port Activity (5-min buckets)</h3>
+                    <div id="port-sparklines" class="sparklines-grid">
+                        <div class="muted">Collecting AxHeardFile deltas...</div>
+                    </div>
+                    <h3 class="section-heading">Recent Daily Activity</h3>
+                    <div id="daily-bar-chart" class="daily-chart-container"></div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Panel 4: BBS / Forwarding / System Health -->
+        <section class="panel" id="panel-bbs">
+            <div class="panel-header">
+                <div class="tab-bar" role="tablist" data-tab-group="right-bottom">
+                    <button class="tab-btn active" data-tab="tab-mail" type="button" role="tab">BBS / Mail</button>
+                    <button class="tab-btn" data-tab="tab-forwarding" type="button" role="tab">Forwarding <span id="fwd-count-pill" class="mini-pill">0</span></button>
+                    <button class="tab-btn" data-tab="tab-health" type="button" role="tab">Health</button>
+                </div>
+                <div class="panel-actions">
+                    <button class="ctrl-btn maximize-btn" data-panel="panel-bbs" type="button" title="Maximize panel (Esc to restore)">⤢</button>
+                </div>
+            </div>
+
+            <!-- Sub-tab 4A: Mail Log & Spool Summary -->
+            <div class="tab-pane active" id="tab-mail" data-tab-group="right-bottom">
+                <div class="panel-toolbar">
+                    <div class="spool-summary" id="spool-summary">
+                        <span>Outbound Queue: <strong id="spool-mqueue-count">0</strong></span>
+                        <span id="spool-hold-indicator" class="hold-ok">Hold: Clear</span>
+                    </div>
+                    <input id="mail-search" class="ctrl-input" type="search" placeholder="Filter mail..." aria-label="Filter mailbox activity">
+                </div>
+                <div class="panel-content" id="mail-scroll-container">
+                    <table class="data-table">
+                        <thead>
+                            <tr>
+                                <th>Time</th>
+                                <th>Type</th>
+                                <th>From</th>
+                                <th>To</th>
+                                <th>Subject</th>
+                            </tr>
+                        </thead>
+                        <tbody id="mail-body"></tbody>
+                    </table>
+                </div>
+            </div>
+
+            <!-- Sub-tab 4B: Forwarding Partners -->
+            <div class="tab-pane" id="tab-forwarding" data-tab-group="right-bottom">
+                <div class="panel-content">
+                    <table class="data-table">
+                        <thead>
+                            <tr>
+                                <th>Partner</th>
+                                <th>State</th>
+                                <th>Last Kick</th>
+                                <th>Last Start</th>
+                                <th>Last Done</th>
+                                <th>Today (OK/Fail)</th>
+                            </tr>
+                        </thead>
+                        <tbody id="forwarding-body">
+                            <tr><td colspan="6" class="muted">No forwarding activity observed today</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <!-- Sub-tab 4C: System & Log Health -->
+            <div class="tab-pane" id="tab-health" data-tab-group="right-bottom">
+                <div class="panel-content" id="health-panel-body">
+                    <div class="muted">Waiting for health telemetry...</div>
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <!-- Historical Daily Log Modal -->
+    <div id="history-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="history-modal-title">
+        <div class="modal-dialog modal-lg">
+            <div class="modal-header">
+                <h3 id="history-modal-title">Historical JNOS Daily Logs</h3>
+                <button id="history-close-btn" class="ctrl-btn" type="button">Close (Esc)</button>
+            </div>
+            <div class="modal-toolbar">
+                <select id="history-file-select" class="ctrl-select" aria-label="Select daily log file"></select>
+                <select id="history-category-select" class="ctrl-select" aria-label="Filter by category">
+                    <option value="all">All Categories</option>
+                    <option value="system">System</option>
+                    <option value="bbs">BBS</option>
+                    <option value="ax25">AX.25</option>
+                    <option value="tcp">TCP</option>
+                </select>
+                <input id="history-search-input" class="ctrl-input" type="search" placeholder="Search log file..." aria-label="Search historical log">
+                <button id="history-load-btn" class="ctrl-btn" type="button">Load</button>
+            </div>
+            <div id="history-meta" class="modal-meta muted"></div>
+            <div id="history-output" class="modal-log-output"></div>
+        </div>
+    </div>
+
+    <!-- Opt-In Local Alerts Modal -->
+    <div id="alerts-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="alerts-modal-title">
+        <div class="modal-dialog">
+            <div class="modal-header">
+                <h3 id="alerts-modal-title">Local Browser Alerts (Stored in Browser)</h3>
+                <button id="alerts-close-btn" class="ctrl-btn" type="button">Close</button>
+            </div>
+            <div class="modal-body">
+                <label class="form-row">
+                    <input id="alert-sound" type="checkbox">
+                    <span>Enable subtle CRT audio beep</span>
+                </label>
+                <label class="form-row">
+                    <input id="alert-desktop" type="checkbox">
+                    <span>Enable browser desktop notifications</span>
+                </label>
+                <hr class="divider">
+                <label class="form-row">
+                    <input id="alert-mbox" type="checkbox">
+                    <span>Alert on MBox user login</span>
+                </label>
+                <label class="form-row">
+                    <input id="alert-hold" type="checkbox">
+                    <span>Alert when mail is delivered to <code>hold</code></span>
+                </label>
+                <label class="form-row">
+                    <input id="alert-restart" type="checkbox">
+                    <span>Alert on JNOS restart (uptime drop)</span>
+                </label>
+                <div class="form-group">
+                    <label for="alert-callsigns">Watched callsigns (comma-separated, e.g. <code>K1YMI, N2NOV</code>):</label>
+                    <input id="alert-callsigns" class="ctrl-input full-width" type="text" placeholder="K1YMI, N2NOV-7">
+                </div>
+                <div class="modal-footer">
+                    <button id="alert-test-btn" class="ctrl-btn" type="button">Test Beep</button>
+                    <button id="alert-save-btn" class="ctrl-btn btn-primary" type="button">Save Preferences</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
+    <script src="/socket.io/socket.io.js"></script>
+    <script type="module" src="/js/app.js"></script>
+</body>
+</html>

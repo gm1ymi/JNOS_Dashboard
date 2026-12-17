@@ -1,0 +1,20 @@
+{
+  "port": 3000,
+  "host": "0.0.0.0",
+  "stationCallsign": "",
+  "logDir": "/jnos/logs",
+  "heardFilePath": "/jnos/AxHeardFile",
+  "mailLogPath": "/jnos/spool/mail.log",
+  "traceLogPath": "/jnos/trace.log",
+  "mqueueDir": "/jnos/spool/mqueue",
+  "mailSpoolDir": "/jnos/spool/mail",
+  "netromFilePath": "",
+  "statsDataPath": "",
+  "maxLogHistory": 200,
+  "ax25SessionTtlSeconds": 900,
+  "staleHeardSeconds": 900,
+  "logSizeWarnMb": 50,
+  "heardMetricLabel": "Bytes",
+  "redactIps": false,
+  "trustProxy": false
+}
