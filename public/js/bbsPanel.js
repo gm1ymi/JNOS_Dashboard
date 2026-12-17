@@ -9,12 +9,19 @@ export function createBbsPanel() {
     const spoolCountEl = document.getElementById('spool-mqueue-count');
     const spoolHoldEl = document.getElementById('spool-hold-indicator');
 
+    const holdCountPill = document.getElementById('hold-count-pill');
+    const heldSummaryText = document.getElementById('held-summary-text');
+    const heldSearch = document.getElementById('held-search');
+    const heldBody = document.getElementById('held-body');
+
     const fwdBody = document.getElementById('forwarding-body');
     const fwdCountPill = document.getElementById('fwd-count-pill');
     const healthBody = document.getElementById('health-panel-body');
 
     let mailBuffer = [];
     let searchTerm = '';
+    let heldMessages = [];
+    let heldSearchTerm = '';
 
     function matchesMail(entry) {
         if (!searchTerm) return true;
@@ -85,6 +92,61 @@ export function createBbsPanel() {
         }, 120);
     });
 
+    let heldSearchTimer = null;
+    heldSearch.addEventListener('input', () => {
+        clearTimeout(heldSearchTimer);
+        heldSearchTimer = setTimeout(() => {
+            heldSearchTerm = heldSearch.value.trim().toLowerCase();
+            renderHeld();
+        }, 120);
+    });
+
+    function renderHeld() {
+        const visible = heldMessages.filter((m) => {
+            if (!heldSearchTerm) return true;
+            const hay = `${m.number} ${m.date} ${m.from} ${m.to} ${m.subject}`.toLowerCase();
+            return hay.includes(heldSearchTerm);
+        });
+
+        const frag = document.createDocumentFragment();
+        if (visible.length === 0) {
+            const tr = document.createElement('tr');
+            const td = document.createElement('td');
+            td.colSpan = 5;
+            td.className = 'muted';
+            td.textContent = heldMessages.length === 0 ? 'No held messages' : 'No matching held messages';
+            tr.appendChild(td);
+            frag.appendChild(tr);
+            heldBody.replaceChildren(frag);
+            return;
+        }
+
+        for (const m of visible) {
+            const tr = document.createElement('tr');
+
+            const tdNum = document.createElement('td');
+            tdNum.textContent = `#${m.number}`;
+
+            const tdDate = document.createElement('td');
+            tdDate.textContent = m.date || '--';
+
+            const tdFrom = document.createElement('td');
+            tdFrom.textContent = truncateSender(m.from);
+            tdFrom.title = m.from || '';
+
+            const tdTo = document.createElement('td');
+            tdTo.textContent = m.to || '--';
+
+            const tdSubj = document.createElement('td');
+            tdSubj.textContent = m.subject || '(no subject)';
+
+            tr.append(tdNum, tdDate, tdFrom, tdTo, tdSubj);
+            frag.appendChild(tr);
+        }
+
+        heldBody.replaceChildren(frag);
+    }
+
     function updateSpool(spool) {
         if (!spool) return;
         const ageText =
@@ -95,13 +157,31 @@ export function createBbsPanel() {
             ? `${spool.mqueueCount}${ageText}`
             : 'N/A';
 
-        if (spool.holdHasMessages) {
+        const count = Number(spool.holdCount) || 0;
+        heldMessages = Array.isArray(spool.holdMessages) ? spool.holdMessages : [];
+
+        holdCountPill.textContent = String(count);
+        holdCountPill.classList.toggle('mini-pill-danger', count > 0 || spool.holdHasMessages);
+
+        if (count > 0) {
+            const msgLabel = count === 1 ? 'msg' : 'msgs';
+            spoolHoldEl.textContent = `HOLD: ${count} ${msgLabel} (${formatBytes(spool.holdFileBytes)})`;
+            spoolHoldEl.className = 'hold-alert metric-clickable';
+            heldSummaryText.textContent = `${count} held ${count === 1 ? 'message' : 'messages'} in hold.txt (${formatBytes(spool.holdFileBytes)}) — headers only`;
+            heldSummaryText.className = 'hold-alert';
+        } else if (spool.holdHasMessages) {
             spoolHoldEl.textContent = `HOLD: ${formatBytes(spool.holdFileBytes)}`;
-            spoolHoldEl.className = 'hold-alert';
+            spoolHoldEl.className = 'hold-alert metric-clickable';
+            heldSummaryText.textContent = `Held mail present (${formatBytes(spool.holdFileBytes)})`;
+            heldSummaryText.className = 'hold-alert';
         } else {
             spoolHoldEl.textContent = 'Hold: Clear';
-            spoolHoldEl.className = 'hold-ok';
+            spoolHoldEl.className = 'hold-ok metric-clickable';
+            heldSummaryText.textContent = 'No messages currently held in hold.txt';
+            heldSummaryText.className = 'muted';
         }
+
+        renderHeld();
     }
 
     function updateForwarding(partners) {

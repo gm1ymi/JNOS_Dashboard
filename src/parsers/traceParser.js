@@ -26,12 +26,12 @@ function parseTraceHeader(line) {
  */
 function parseAx25Frame(line) {
     if (typeof line !== 'string') return null;
-    const m = line.match(/^AX25:\s+([A-Z0-9-]+)->([A-Z0-9-]+)(?:\s+v\s+(.+?))?\s+(SABME|SABM|DISC|UA|DM|UI|RR|RNR|REJ|FRMR|I)\b(.*)$/i);
+    const m = line.match(/^AX25:\s+([A-Z0-9-]+)->([A-Z0-9-]+)(?:\s+v\s+(.+?))?\s+(SABME|SABM|DISC|UA|DM|UI|XID|SREJ|RR|RNR|REJ|FRMR|I)\b(.*)$/i);
     if (!m) return null;
 
     const frameType = m[4].toUpperCase();
     let version = null;
-    if (frameType === 'SABME') version = 'v2.2';
+    if (frameType === 'SABME' || frameType === 'XID' || frameType === 'SREJ') version = 'v2.2';
     else if (frameType === 'SABM') version = 'v2.0';
 
     return {
@@ -108,8 +108,12 @@ function classifyTraceLine(line, currentContext = {}) {
 class Ax25SessionTracker {
     constructor(options = {}) {
         this.ttlMs = (options.ttlSeconds || 900) * 1000;
+        this.xidHintTtlMs = (options.xidHintTtlSeconds || 60) * 1000;
         this.now = options.now || (() => Date.now());
         this.sessions = new Map();
+        // Tracks pre-connect XID parameter negotiation so a subsequent SABM
+        // (AX.25 v2.2 in modulo-8 mode) is recognized as v2.2.
+        this.xidHints = new Map();
     }
 
     static makeKey(a, b) {
@@ -121,13 +125,34 @@ class Ax25SessionTracker {
         const ts = this.now();
         const key = Ax25SessionTracker.makeKey(frame.src, frame.dst);
 
+        if (frame.frameType === 'XID') {
+            this.xidHints.set(key, ts);
+            const existing = this.sessions.get(key);
+            if (existing) {
+                existing.lastActivityAt = ts;
+                existing.frames += 1;
+                if (iface && !existing.interface) existing.interface = iface;
+                if (existing.version !== 'v2.2') {
+                    existing.version = 'v2.2';
+                    return { changed: true, event: 'upgrade', session: existing };
+                }
+                return { changed: true, event: 'activity', session: existing };
+            }
+            return { changed: false, event: null };
+        }
+
         if (frame.frameType === 'SABM' || frame.frameType === 'SABME') {
+            const hintTs = this.xidHints.get(key);
+            const hasRecentXid = hintTs !== undefined && (ts - hintTs) <= this.xidHintTtlMs;
+            const version = frame.frameType === 'SABME' || hasRecentXid ? 'v2.2' : 'v2.0';
+            if (hasRecentXid) this.xidHints.delete(key);
+
             const session = {
                 id: key,
                 src: frame.src,
                 dst: frame.dst,
                 interface: iface || (this.sessions.get(key)?.interface || ''),
-                version: frame.version,
+                version,
                 state: 'connecting',
                 connectedAt: ts,
                 lastActivityAt: ts,
@@ -150,6 +175,7 @@ class Ax25SessionTracker {
         }
 
         if (frame.frameType === 'DISC' || frame.frameType === 'DM') {
+            this.xidHints.delete(key);
             if (this.sessions.has(key)) {
                 const removed = this.sessions.get(key);
                 this.sessions.delete(key);
@@ -158,14 +184,35 @@ class Ax25SessionTracker {
             return { changed: false, event: null };
         }
 
-        if (['I', 'RR', 'RNR', 'REJ'].includes(frame.frameType)) {
+        if (['I', 'RR', 'RNR', 'REJ', 'SREJ'].includes(frame.frameType)) {
             const existing = this.sessions.get(key);
             if (existing) {
                 existing.lastActivityAt = ts;
                 existing.frames += 1;
                 if (existing.state === 'connecting') existing.state = 'connected';
                 if (iface && !existing.interface) existing.interface = iface;
+                if (frame.frameType === 'SREJ' && existing.version !== 'v2.2') {
+                    existing.version = 'v2.2';
+                    return { changed: true, event: 'upgrade', session: existing };
+                }
                 return { changed: true, event: 'activity', session: existing };
+            }
+
+            // Adopt mid-stream v2.2 sessions if SREJ is observed after dashboard startup
+            if (frame.frameType === 'SREJ') {
+                const session = {
+                    id: key,
+                    src: frame.src,
+                    dst: frame.dst,
+                    interface: iface || '',
+                    version: 'v2.2',
+                    state: 'connected',
+                    connectedAt: ts,
+                    lastActivityAt: ts,
+                    frames: 1
+                };
+                this.sessions.set(key, session);
+                return { changed: true, event: 'upgrade', session };
             }
         }
 
@@ -173,13 +220,18 @@ class Ax25SessionTracker {
     }
 
     pruneStale() {
-        const cutoff = this.now() - this.ttlMs;
+        const nowTs = this.now();
+        const cutoff = nowTs - this.ttlMs;
         let removed = false;
         for (const [key, session] of this.sessions.entries()) {
             if (session.lastActivityAt < cutoff) {
                 this.sessions.delete(key);
                 removed = true;
             }
+        }
+        const xidCutoff = nowTs - this.xidHintTtlMs;
+        for (const [key, hintTs] of this.xidHints.entries()) {
+            if (hintTs < xidCutoff) this.xidHints.delete(key);
         }
         return removed;
     }

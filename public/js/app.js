@@ -70,6 +70,8 @@ document.querySelectorAll('.tab-bar').forEach((bar) => {
 // Header quick-jump links to relevant tabs
 ax25StatusEl.addEventListener('click', () => activateTab('left-bottom', 'tab-netrom'));
 healthBadgeEl.addEventListener('click', () => activateTab('right-bottom', 'tab-health'));
+spoolBadgeEl.addEventListener('click', () => activateTab('right-bottom', 'tab-held'));
+document.getElementById('spool-hold-indicator')?.addEventListener('click', () => activateTab('right-bottom', 'tab-held'));
 
 // --- Panel Maximize / Restore ---
 let maximizedPanel = null;
@@ -205,7 +207,10 @@ socket.on('spool_update', (spool) => {
     const showBadge = spool.mqueueCount > 0 || spool.holdHasMessages;
     spoolBadgeEl.classList.toggle('badge-hidden', !showBadge);
     if (spool.holdHasMessages) {
-        spoolBadgeEl.textContent = `HOLD! (Q:${spool.mqueueCount})`;
+        const holdLabel = spool.holdCount > 0 ? `HOLD: ${spool.holdCount}` : 'HOLD!';
+        spoolBadgeEl.textContent = spool.mqueueCount > 0
+            ? `${holdLabel} (Q:${spool.mqueueCount})`
+            : holdLabel;
         spoolBadgeEl.classList.add('metric-danger');
         spoolBadgeEl.classList.remove('metric-warn');
     } else if (spool.mqueueCount > 0) {

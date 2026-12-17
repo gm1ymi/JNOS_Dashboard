@@ -277,6 +277,12 @@ body {
     border-radius: 2px;
 }
 
+.mini-pill-danger {
+    color: var(--text-danger);
+    border-color: var(--text-danger);
+    font-weight: bold;
+}
+
 /* Controls */
 .ctrl-btn,
 .ctrl-select,

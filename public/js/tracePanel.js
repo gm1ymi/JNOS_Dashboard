@@ -1,7 +1,7 @@
 import { isNearBottom, downloadTextFile } from './formatters.js';
 
 const MAX_BUFFER = 500;
-const CTRL_FRAMES = new Set(['SABM', 'SABME', 'DISC', 'UA', 'DM', 'REJ', 'FRMR']);
+const CTRL_FRAMES = new Set(['SABM', 'SABME', 'DISC', 'UA', 'DM', 'XID', 'SREJ', 'REJ', 'FRMR']);
 
 export function createTracePanel() {
     const container = document.getElementById('trace-log');

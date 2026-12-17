@@ -49,8 +49,8 @@ function createTraceWatcher({ config, io, statsStore, onNetromObservation }) {
 
             const result = tracker.processFrame(axFrame, currentContext.interface);
             if (result.changed && live) {
-                if (result.event === 'connect' && statsStore) {
-                    statsStore.recordAx25Connect(axFrame.version);
+                if (result.event === 'connect' && statsStore && result.session) {
+                    statsStore.recordAx25Connect(result.session.version);
                     io.emit('stats_update', statsStore.getSnapshot());
                 }
                 io.emit('ax25_status_update', tracker.getSummary());

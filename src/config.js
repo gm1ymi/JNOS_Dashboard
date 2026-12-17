@@ -102,6 +102,7 @@ function loadConfig(options = {}) {
         ),
         logSizeWarnMb: parsePositiveInt(pick('LOG_SIZE_WARN_MB', 'logSizeWarnMb', 50), 50),
         heardMetricLabel: String(pick('HEARD_METRIC_LABEL', 'heardMetricLabel', 'Bytes')).trim() || 'Bytes',
+        exposeHoldHeaders: parseBool(pick('EXPOSE_HOLD_HEADERS', 'exposeHoldHeaders', true), true),
         redactIps: parseBool(pick('REDACT_IPS', 'redactIps', false), false),
         trustProxy
     };

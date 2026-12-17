@@ -2,11 +2,14 @@
 
 const fs = require('fs');
 const path = require('path');
+const { parseHoldMboxHeaders } = require('../parsers/mailParser');
 
 /**
  * Strictly read-only JNOS spool monitor.
- * Inspects directory counts and file metadata ONLY — never reads private message
- * body files (*.txt) in mqueue or personal mailboxes.
+ * - For /jnos/spool/mqueue/: inspects directory counts and file metadata ONLY
+ *   (never reads outbound .txt message body files).
+ * - For /jnos/spool/mail/hold.txt: parses ONLY message count & RFC822 headers
+ *   (Date/From/To/Subject) when EXPOSE_HOLD_HEADERS=true — never message bodies.
  */
 function createSpoolWatcher({ config, io }) {
     let lastState = {
@@ -15,9 +18,16 @@ function createSpoolWatcher({ config, io }) {
         mqueueAvailable: false,
         holdFileBytes: 0,
         holdHasMessages: false,
+        holdCount: 0,
+        holdMessages: [],
         holdMtimeMs: 0,
         checkedAt: 0
     };
+
+    let cachedHoldPath = '';
+    let cachedHoldMtimeMs = -1;
+    let cachedHoldSize = -1;
+    let cachedHoldParsed = { count: 0, messages: [] };
 
     async function scan() {
         const now = Date.now();
@@ -43,12 +53,15 @@ function createSpoolWatcher({ config, io }) {
             mqueueAvailable = false;
         }
 
+        let holdPath = '';
         let holdFileBytes = 0;
         let holdMtimeMs = 0;
         for (const candidate of ['hold.txt', 'hold']) {
+            const candidatePath = path.join(config.mailSpoolDir, candidate);
             try {
-                const st = await fs.promises.stat(path.join(config.mailSpoolDir, candidate));
+                const st = await fs.promises.stat(candidatePath);
                 if (st.isFile()) {
+                    holdPath = candidatePath;
                     holdFileBytes = st.size;
                     holdMtimeMs = st.mtimeMs;
                     break;
@@ -56,6 +69,34 @@ function createSpoolWatcher({ config, io }) {
             } catch {
                 // Not present
             }
+        }
+
+        let holdCount = 0;
+        let holdMessages = [];
+
+        if (holdPath && holdFileBytes > 0) {
+            if (
+                holdPath !== cachedHoldPath ||
+                holdMtimeMs !== cachedHoldMtimeMs ||
+                holdFileBytes !== cachedHoldSize
+            ) {
+                try {
+                    const raw = await fs.promises.readFile(holdPath, 'utf8');
+                    cachedHoldParsed = parseHoldMboxHeaders(raw);
+                    cachedHoldPath = holdPath;
+                    cachedHoldMtimeMs = holdMtimeMs;
+                    cachedHoldSize = holdFileBytes;
+                } catch {
+                    cachedHoldParsed = { count: 0, messages: [] };
+                }
+            }
+            holdCount = cachedHoldParsed.count;
+            holdMessages = config.exposeHoldHeaders !== false ? cachedHoldParsed.messages : [];
+        } else {
+            cachedHoldPath = '';
+            cachedHoldMtimeMs = -1;
+            cachedHoldSize = -1;
+            cachedHoldParsed = { count: 0, messages: [] };
         }
 
         const mqueueOldestAgeSeconds =
@@ -68,7 +109,9 @@ function createSpoolWatcher({ config, io }) {
             mqueueOldestAgeSeconds,
             mqueueAvailable,
             holdFileBytes,
-            holdHasMessages: holdFileBytes > 0,
+            holdHasMessages: holdFileBytes > 0 || holdCount > 0,
+            holdCount,
+            holdMessages,
             holdMtimeMs,
             checkedAt: now
         };
@@ -76,6 +119,8 @@ function createSpoolWatcher({ config, io }) {
         const changed =
             nextState.mqueueCount !== lastState.mqueueCount ||
             nextState.holdFileBytes !== lastState.holdFileBytes ||
+            nextState.holdCount !== lastState.holdCount ||
+            nextState.holdMtimeMs !== lastState.holdMtimeMs ||
             nextState.mqueueAvailable !== lastState.mqueueAvailable ||
             Math.abs(nextState.mqueueOldestAgeSeconds - lastState.mqueueOldestAgeSeconds) >= 15;
 

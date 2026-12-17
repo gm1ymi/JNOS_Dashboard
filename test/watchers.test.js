@@ -63,7 +63,19 @@ test('Watchers seed full-day state and stream live events to connected clients',
     );
     fs.writeFileSync(netromFilePath, 'LFALLS:K1YMI-4  NOVNOD:N2NOV-7\n', 'utf8');
     fs.writeFileSync(path.join(mqueueDir, '1001.wrk'), 'work\n', 'utf8');
-    fs.writeFileSync(path.join(mailSpoolDir, 'hold.txt'), 'held header\n', 'utf8');
+    fs.writeFileSync(
+        path.join(mailSpoolDir, 'hold.txt'),
+        [
+            'From n2mh@k1ymi.ampr.org Wed Aug  5 12:59:52 2026',
+            'Date: Wed, 05 Aug 2026 12:59:52 -0400',
+            'From: n2mh@k1ymi.ampr.org',
+            'To: hold',
+            'Subject: Test Hold Header',
+            '',
+            'PRIVATE_BODY_TEXT'
+        ].join('\n') + '\n',
+        'utf8'
+    );
 
     const dashboard = createDashboardApp({
         logDir,
@@ -101,6 +113,11 @@ test('Watchers seed full-day state and stream live events to connected clients',
         assert.equal(received.netrom_update.length, 2);
         assert.equal(received.spool_update.mqueueCount, 1);
         assert.equal(received.spool_update.holdHasMessages, true);
+        assert.equal(received.spool_update.holdCount, 1);
+        assert.equal(received.spool_update.holdMessages.length, 1);
+        assert.equal(received.spool_update.holdMessages[0].from, 'n2mh@k1ymi.ampr.org');
+        assert.equal(received.spool_update.holdMessages[0].subject, 'Test Hold Header');
+        assert.ok(!JSON.stringify(received.spool_update).includes('PRIVATE_BODY_TEXT'));
         assert.equal(received.mheard_update.entries.length, 1);
         assert.equal(received.mail_history.length, 1);
         assert.equal(received.mail_history[0].isHold, true);

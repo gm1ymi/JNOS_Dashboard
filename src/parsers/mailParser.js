@@ -64,7 +64,102 @@ function parseMailLogLine(line) {
     return null;
 }
 
+/**
+ * Parses ONLY the mbox envelope & RFC822 header block of each message in JNOS
+ * /jnos/spool/mail/hold.txt (stops at the first blank line of every message so
+ * message body contents are never retained or exposed).
+ *
+ * Returns { count, messages: [{ number, date, from, to, subject }] }.
+ */
+function parseHoldMboxHeaders(content, { maxMessages = 200 } = {}) {
+    if (typeof content !== 'string' || !content.trim()) {
+        return { count: 0, messages: [] };
+    }
+
+    const lines = content.split(/\r?\n/);
+    const messages = [];
+    let current = null;
+    let inHeaders = false;
+    let lastHeaderKey = '';
+    let count = 0;
+
+    function finalizeCurrent() {
+        if (!current) return;
+        count += 1;
+        if (messages.length < maxMessages) {
+            messages.push({
+                number: count,
+                date: current.date || current.envelopeDate || '',
+                from: current.from || current.envelopeFrom || '',
+                to: current.to || '',
+                subject: current.subject || '(no subject)'
+            });
+        }
+        current = null;
+    }
+
+    for (const line of lines) {
+        // Mbox message separator: "From <sender> <timestamp...>"
+        if (/^From\s+\S+/.test(line)) {
+            finalizeCurrent();
+            const rest = line.slice(5).trim();
+            const spaceIdx = rest.indexOf(' ');
+            current = {
+                envelopeFrom: spaceIdx === -1 ? rest : rest.slice(0, spaceIdx),
+                envelopeDate: spaceIdx === -1 ? '' : rest.slice(spaceIdx + 1).trim(),
+                date: '',
+                from: '',
+                to: '',
+                subject: ''
+            };
+            inHeaders = true;
+            lastHeaderKey = '';
+            continue;
+        }
+
+        if (!current || !inHeaders) continue;
+
+        // First blank line ends the RFC822 header block — skip the entire body
+        if (line.trim() === '') {
+            inHeaders = false;
+            lastHeaderKey = '';
+            continue;
+        }
+
+        // Folded header continuation line
+        if (/^[ \t]+/.test(line) && lastHeaderKey) {
+            const cont = line.trim();
+            if (cont && Object.prototype.hasOwnProperty.call(current, lastHeaderKey)) {
+                current[lastHeaderKey] = current[lastHeaderKey]
+                    ? `${current[lastHeaderKey]} ${cont}`
+                    : cont;
+            }
+            continue;
+        }
+
+        const colonIdx = line.indexOf(':');
+        if (colonIdx === -1) {
+            lastHeaderKey = '';
+            continue;
+        }
+
+        const key = line.slice(0, colonIdx).trim().toLowerCase();
+        const value = line.slice(colonIdx + 1).trim();
+
+        if (key === 'from' || key === 'to' || key === 'subject' || key === 'date') {
+            current[key] = value;
+            lastHeaderKey = key;
+        } else {
+            lastHeaderKey = '';
+        }
+    }
+
+    finalizeCurrent();
+    return { count, messages };
+}
+
 module.exports = {
     formatMailTimestamp,
-    parseMailLogLine
+    parseMailLogLine,
+    parseHoldMboxHeaders
 };

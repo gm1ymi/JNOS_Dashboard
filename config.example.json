@@ -15,6 +15,7 @@
   "staleHeardSeconds": 900,
   "logSizeWarnMb": 50,
   "heardMetricLabel": "Bytes",
+  "exposeHoldHeaders": true,
   "redactIps": false,
   "trustProxy": false
 }

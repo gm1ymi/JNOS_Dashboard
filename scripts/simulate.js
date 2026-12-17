@@ -100,6 +100,27 @@ fs.writeFileSync(
 );
 
 fs.writeFileSync(path.join(mqueueDir, '158589.wrk'), 'simulated work file\n', 'utf8');
+fs.writeFileSync(
+    path.join(mailSpoolDir, 'hold.txt'),
+    [
+        'From n2mh%n2mh.bbs@k1ymi.ampr.org Wed Aug  5 12:59:52 2026',
+        'Date: Wed, 05 Aug 2026 12:59:52 -0400',
+        'From: n2mh%n2mh.bbs@k1ymi.ampr.org',
+        'To: hold',
+        'Subject: Flash flood warning: WXM60 Southard, NJ',
+        '',
+        'Simulated message body (never sent to browser).',
+        '',
+        'From dl5ocd%db0alg.#nds.deu.eu@k1ymi.ampr.org Sun Aug  9 12:01:18 2026',
+        'Date: Sun, 09 Aug 2026 12:01:18 +0000',
+        'From: dl5ocd%db0alg.#nds.deu.eu@k1ymi.ampr.org',
+        'To: hold',
+        'Subject: EU Packet Routing Bulletin',
+        '',
+        'Second simulated body (never sent to browser).'
+    ].join('\n') + '\n',
+    'utf8'
+);
 writeHeard();
 
 const port = parseInt(process.env.PORT, 10) || 3000;

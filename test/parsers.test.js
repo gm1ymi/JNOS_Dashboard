@@ -13,7 +13,7 @@ const {
     updateForwardingMap,
     serializeForwardingMap
 } = require('../src/parsers/logParser');
-const { parseMailLogLine } = require('../src/parsers/mailParser');
+const { parseMailLogLine, parseHoldMboxHeaders } = require('../src/parsers/mailParser');
 const {
     parseTraceHeader,
     parseAx25Frame,
@@ -121,6 +121,43 @@ test('mailParser parses queue, full deliver, short deliver, and HOLD detection',
     assert.equal(dShort.subject, '');
 });
 
+test('parseHoldMboxHeaders extracts count and headers without leaking message bodies', () => {
+    const sampleHold = [
+        'From n2mh%n2mh.bbs@k1ymi.ampr.org Wed Aug  5 12:59:52 2026',
+        'Date: Wed, 05 Aug 2026 12:59:52 -0400',
+        'From: n2mh%n2mh.bbs@k1ymi.ampr.org',
+        'To: hold',
+        'Subject: Flash flood warning:',
+        '  WXM60 Southard, NJ',
+        '',
+        'SECRET_BODY_LINE_SHOULD_NEVER_APPEAR',
+        'Subject: Fake subject inside body',
+        '',
+        'From w1aw@arrl.org Thu Aug  6 08:15:00 2026',
+        'From: w1aw@arrl.org',
+        'To: hold',
+        'Subject: ARLB010 Propagation Update',
+        '',
+        'ANOTHER_BODY_LINE'
+    ].join('\n');
+
+    const res = parseHoldMboxHeaders(sampleHold);
+    assert.equal(res.count, 2);
+    assert.equal(res.messages.length, 2);
+    assert.equal(res.messages[0].number, 1);
+    assert.equal(res.messages[0].from, 'n2mh%n2mh.bbs@k1ymi.ampr.org');
+    assert.equal(res.messages[0].subject, 'Flash flood warning: WXM60 Southard, NJ');
+    assert.equal(res.messages[1].number, 2);
+    assert.equal(res.messages[1].from, 'w1aw@arrl.org');
+    assert.equal(res.messages[1].subject, 'ARLB010 Propagation Update');
+    assert.equal(res.messages[1].date, 'Thu Aug  6 08:15:00 2026');
+
+    const serialized = JSON.stringify(res);
+    assert.ok(!serialized.includes('SECRET_BODY_LINE'));
+    assert.ok(!serialized.includes('Fake subject inside body'));
+    assert.ok(!serialized.includes('ANOTHER_BODY_LINE'));
+});
+
 test('traceParser tracks multiple independent AX.25 v2.0/v2.2 sessions and TTL expiry', () => {
     let now = 1_000_000;
     const tracker = new Ax25SessionTracker({ ttlSeconds: 60, now: () => now });
@@ -158,6 +195,47 @@ test('traceParser tracks multiple independent AX.25 v2.0/v2.2 sessions and TTL e
     summary = tracker.getSummary();
     assert.equal(summary.activeCount, 0);
     assert.equal(summary.version, 'none');
+});
+
+test('traceParser detects AX.25 v2.2 via XID (pre-connect & mid-session) and SREJ', () => {
+    let now = 2_000_000;
+    const tracker = new Ax25SessionTracker({ ttlSeconds: 60, xidHintTtlSeconds: 30, now: () => now });
+
+    // 1. Pre-connect XID followed by SABM -> v2.2 (mod-8 v2.2)
+    tracker.processFrame(parseAx25Frame('AX25: K1YMI->W1AW XID(P)'), 'vhf');
+    now += 1000;
+    tracker.processFrame(parseAx25Frame('AX25: K1YMI->W1AW SABM(P)'), 'vhf');
+    let summary = tracker.getSummary();
+    assert.equal(summary.activeCount, 1);
+    assert.equal(summary.sessions[0].version, 'v2.2');
+
+    // 2. SABM initially classified as v2.0, upgraded to v2.2 on mid-session XID
+    tracker.processFrame(parseAx25Frame('AX25: N2MH->K1YMI SABM(P)'), 'axip2');
+    let n2mh = tracker.getSummary().sessions.find((s) => s.src === 'N2MH');
+    assert.equal(n2mh.version, 'v2.0');
+    tracker.processFrame(parseAx25Frame('AX25: K1YMI->N2MH XID(F)'), 'axip2');
+    n2mh = tracker.getSummary().sessions.find((s) => s.src === 'N2MH');
+    assert.equal(n2mh.version, 'v2.2');
+
+    // 3. SABM upgraded to v2.2 on SREJ
+    tracker.processFrame(parseAx25Frame('AX25: NC2C-1->K1YMI SABM(P)'), 'uhf');
+    tracker.processFrame(parseAx25Frame('AX25: K1YMI->NC2C-1 SREJ(R=3)'), 'uhf');
+    const nc2c = tracker.getSummary().sessions.find((s) => s.src === 'NC2C-1');
+    assert.equal(nc2c.version, 'v2.2');
+    assert.equal(nc2c.state, 'connected');
+
+    // 4. Mid-stream SREJ (session started before dashboard) adopts link as v2.2
+    tracker.processFrame(parseAx25Frame('AX25: K2JJI->K1YMI SREJ(R=5)'), 'axip0');
+    const k2jji = tracker.getSummary().sessions.find((s) => s.src === 'K2JJI');
+    assert.equal(k2jji.version, 'v2.2');
+    assert.equal(k2jji.state, 'connected');
+
+    // 5. SABME rejected with DM followed by plain SABM falls back to v2.0
+    tracker.processFrame(parseAx25Frame('AX25: W2XO->K1YMI SABME(P)'), 'uhf');
+    tracker.processFrame(parseAx25Frame('AX25: K1YMI->W2XO DM(F)'), 'uhf');
+    tracker.processFrame(parseAx25Frame('AX25: W2XO->K1YMI SABM(P)'), 'uhf');
+    const w2xo = tracker.getSummary().sessions.find((s) => s.src === 'W2XO');
+    assert.equal(w2xo.version, 'v2.0');
 });
 
 test('traceParser & netromParser parse passive NET/ROM broadcasts and file dumps', () => {

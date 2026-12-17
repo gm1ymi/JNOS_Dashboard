@@ -17,7 +17,7 @@
             <span id="uptime" class="metric" title="JNOS uptime synced from AxHeardFile">Uptime: --</span>
             <span id="ax25-status" class="metric metric-clickable" title="Click to view active AX.25 links">AX.25: none</span>
             <span id="mbox-users" class="metric" title="No active MBox users">MBox Users: 0</span>
-            <span id="spool-badge" class="metric badge-hidden" title="Pending outbound mqueue / held mail">Queue: 0</span>
+            <span id="spool-badge" class="metric metric-clickable badge-hidden" title="Click to view held / queued mail">Queue: 0</span>
             <span id="health-badge" class="metric metric-clickable" title="Click to view system health">Health: --</span>
         </div>
 
@@ -176,11 +176,12 @@
             </div>
         </section>
 
-        <!-- Panel 4: BBS / Forwarding / System Health -->
+        <!-- Panel 4: BBS / Held Mail / Forwarding / System Health -->
         <section class="panel" id="panel-bbs">
             <div class="panel-header">
                 <div class="tab-bar" role="tablist" data-tab-group="right-bottom">
                     <button class="tab-btn active" data-tab="tab-mail" type="button" role="tab">BBS / Mail</button>
+                    <button class="tab-btn" data-tab="tab-held" type="button" role="tab">Held <span id="hold-count-pill" class="mini-pill">0</span></button>
                     <button class="tab-btn" data-tab="tab-forwarding" type="button" role="tab">Forwarding <span id="fwd-count-pill" class="mini-pill">0</span></button>
                     <button class="tab-btn" data-tab="tab-health" type="button" role="tab">Health</button>
                 </div>
@@ -194,7 +195,7 @@
                 <div class="panel-toolbar">
                     <div class="spool-summary" id="spool-summary">
                         <span>Outbound Queue: <strong id="spool-mqueue-count">0</strong></span>
-                        <span id="spool-hold-indicator" class="hold-ok">Hold: Clear</span>
+                        <span id="spool-hold-indicator" class="hold-ok metric-clickable" title="Click to view held messages">Hold: Clear</span>
                     </div>
                     <input id="mail-search" class="ctrl-input" type="search" placeholder="Filter mail..." aria-label="Filter mailbox activity">
                 </div>
@@ -214,7 +215,31 @@
                 </div>
             </div>
 
-            <!-- Sub-tab 4B: Forwarding Partners -->
+            <!-- Sub-tab 4B: Held Mail Headers -->
+            <div class="tab-pane" id="tab-held" data-tab-group="right-bottom">
+                <div class="panel-toolbar">
+                    <span id="held-summary-text" class="muted">No messages currently held in hold.txt</span>
+                    <input id="held-search" class="ctrl-input" type="search" placeholder="Filter held mail..." aria-label="Filter held mail">
+                </div>
+                <div class="panel-content">
+                    <table class="data-table">
+                        <thead>
+                            <tr>
+                                <th>#</th>
+                                <th>Date</th>
+                                <th>From</th>
+                                <th>To</th>
+                                <th>Subject</th>
+                            </tr>
+                        </thead>
+                        <tbody id="held-body">
+                            <tr><td colspan="5" class="muted">No held messages</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <!-- Sub-tab 4C: Forwarding Partners -->
             <div class="tab-pane" id="tab-forwarding" data-tab-group="right-bottom">
                 <div class="panel-content">
                     <table class="data-table">
