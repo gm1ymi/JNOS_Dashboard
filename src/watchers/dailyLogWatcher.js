@@ -62,12 +62,10 @@ function createDailyLogWatcher({ config, io, statsStore }) {
             const seedCount = Math.min(50, config.maxLogHistory);
             const recent = rawLines.slice(-seedCount);
             logHistory.length = 0;
-            const nowTime = new Date().toLocaleTimeString('en-GB');
             for (const line of recent) {
                 logHistory.push({
                     category: classifyLogLine(line),
-                    text: formatLine(line),
-                    time: nowTime
+                    text: formatLine(line)
                 });
             }
         } catch (err) {
@@ -76,35 +74,38 @@ function createDailyLogWatcher({ config, io, statsStore }) {
     }
 
     function handleNewLine(rawLine) {
-        if (!rawLine) return;
-        const entry = {
-            category: classifyLogLine(rawLine),
-            text: formatLine(rawLine),
-            time: new Date().toLocaleTimeString('en-GB')
-        };
+        try {
+            if (!rawLine) return;
+            const entry = {
+                category: classifyLogLine(rawLine),
+                text: formatLine(rawLine)
+            };
 
-        logHistory.push(entry);
-        if (logHistory.length > config.maxLogHistory) logHistory.shift();
-        io.emit('jnos_update', entry);
+            logHistory.push(entry);
+            if (logHistory.length > config.maxLogHistory) logHistory.shift();
+            io.emit('jnos_update', entry);
 
-        const mboxEvt = parseMboxSessionEvent(rawLine);
-        if (mboxEvt) {
-            if (mboxEvt.action === 'login') {
-                mboxUsers.add(mboxEvt.callsign);
-                if (statsStore) statsStore.recordMboxLogin(mboxUsers.size);
-            } else {
-                mboxUsers.delete(mboxEvt.callsign);
+            const mboxEvt = parseMboxSessionEvent(rawLine);
+            if (mboxEvt) {
+                if (mboxEvt.action === 'login') {
+                    mboxUsers.add(mboxEvt.callsign);
+                    if (statsStore) statsStore.recordMboxLogin(mboxUsers.size);
+                } else {
+                    mboxUsers.delete(mboxEvt.callsign);
+                }
+                emitMboxUpdate();
             }
-            emitMboxUpdate();
-        }
 
-        if (updateForwardingMap(forwardingMap, rawLine)) {
-            emitForwardingUpdate();
+            if (updateForwardingMap(forwardingMap, rawLine)) {
+                emitForwardingUpdate();
+            }
+        } catch (err) {
+            console.error('Error processing daily log line:', err.message);
         }
     }
 
     function checkAndTail() {
-        const expectedFilename = getDailyLogFilename();
+        const expectedFilename = getDailyLogFilename(new Date(), config.logTz);
         const expectedPath = path.join(config.logDir, expectedFilename);
 
         if (currentLogPath === expectedPath && currentTail) return;
@@ -122,7 +123,6 @@ function createDailyLogWatcher({ config, io, statsStore }) {
             initialized = true;
             seedFromFullDay(currentLogPath);
         } else if (isRollover) {
-            // Reset per-day forwarding counters at midnight rollover
             for (const p of forwardingMap.values()) {
                 p.sessionsToday = 0;
                 p.failuresToday = 0;

@@ -8,6 +8,7 @@ const path = require('path');
 
 const { createDashboardApp } = require('../server');
 const { getDailyLogFilename } = require('../src/parsers/logParser');
+const { createNetromWatcher } = require('../src/watchers/netromWatcher');
 
 test('Watchers seed full-day state and stream live events to connected clients', async () => {
     const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'jnos-watch-test-'));
@@ -125,5 +126,47 @@ test('Watchers seed full-day state and stream live events to connected clients',
         dashboard.closeAll();
         dashboard.io.close();
         fs.rmSync(tmpRoot, { recursive: true, force: true });
+    }
+});
+
+test('netromWatcher bounds passive node map and expires stale entries (Issue #3)', () => {
+    let now = 1_000_000;
+    const emitted = [];
+    const mockIo = {
+        emit(evt, payload) {
+            emitted.push({ evt, payload });
+        }
+    };
+
+    const watcher = createNetromWatcher({
+        config: {
+            netromFilePath: '',
+            netromMaxPassiveNodes: 3,
+            netromPassiveTtlSeconds: 60
+        },
+        io: mockIo,
+        now: () => now
+    });
+
+    try {
+        watcher.recordPassiveObservation({ callsign: 'N1AAA-7', alias: 'AAA', quality: 190, lastSeen: now });
+        now += 1000;
+        watcher.recordPassiveObservation({ callsign: 'N2BBB-7', alias: 'BBB', quality: 180, lastSeen: now });
+        now += 1000;
+        watcher.recordPassiveObservation({ callsign: 'N3CCC-7', alias: 'CCC', quality: 170, lastSeen: now });
+        now += 1000;
+        // 4th node must evict oldest (N1AAA-7)
+        watcher.recordPassiveObservation({ callsign: 'N4DDD-7', alias: 'DDD', quality: 160, lastSeen: now });
+
+        const state = watcher.getState();
+        assert.equal(state.length, 3);
+        assert.ok(!state.some((n) => n.callsign === 'N1AAA-7'));
+        assert.ok(state.some((n) => n.callsign === 'N4DDD-7'));
+
+        // Advance past TTL: all expired
+        now += 65_000;
+        assert.equal(watcher.getState().length, 0);
+    } finally {
+        watcher.close();
     }
 });

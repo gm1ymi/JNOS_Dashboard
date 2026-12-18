@@ -1,0 +1,12 @@
+# Copy to /etc/logrotate.d/jnos-dashboard to rotate append-only JNOS logs cleanly.
+# Verify how your JNOS build opens mail.log and trace.log before enabling copytruncate
+# (if a file is opened without O_APPEND, truncating in place can leave leading NULs).
+/jnos/spool/mail.log /jnos/trace.log {
+    weekly
+    rotate 4
+    missingok
+    notifempty
+    compress
+    delaycompress
+    copytruncate
+}

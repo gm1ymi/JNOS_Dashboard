@@ -38,7 +38,7 @@ function createHealthMonitor({ config, io, getHeardState }) {
 
     async function collect() {
         const now = Date.now();
-        const dailyLogPath = path.join(config.logDir, getDailyLogFilename());
+        const dailyLogPath = path.join(config.logDir, getDailyLogFilename(new Date(now), config.logTz));
 
         const [traceStat, mailStat, dailyStat, heardStat, disk] = await Promise.all([
             safeStat(config.traceLogPath),

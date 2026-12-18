@@ -5,11 +5,14 @@ const assert = require('node:assert/strict');
 
 const { formatElapsed, parseHeardFileContent } = require('../src/parsers/heardParser');
 const {
+    toDateKey,
     getDailyLogFilename,
     isValidDailyLogFilename,
     redactIpv4,
     classifyLogLine,
+    parseMboxSessionEvent,
     extractMboxState,
+    parseForwardingEvent,
     updateForwardingMap,
     serializeForwardingMap
 } = require('../src/parsers/logParser');
@@ -44,12 +47,38 @@ test('heardParser parses AxHeardFile header, elapsed age, and bytes', () => {
     assert.equal(formatElapsed(94822), '01:02:20:22');
 });
 
-test('logParser validates DDMonYY filenames and blocks traversal', () => {
+test('logParser validates DDMonYY filenames, blocks traversal, and respects LOG_TZ (Issue #4)', () => {
     assert.equal(isValidDailyLogFilename('07Aug26'), true);
     assert.equal(isValidDailyLogFilename('../etc/passwd'), false);
     assert.equal(isValidDailyLogFilename('07Aug26.txt'), false);
     assert.equal(isValidDailyLogFilename('99Xyz99'), false);
     assert.match(getDailyLogFilename(new Date(2026, 7, 7)), /^07Aug26$/);
+
+    // 2026-08-08T02:30:00Z is Aug 8 in UTC, but Aug 7 (22:30 EDT) in America/New_York
+    const midnightBoundary = new Date('2026-08-08T02:30:00Z');
+    assert.equal(getDailyLogFilename(midnightBoundary, 'utc'), '08Aug26');
+    assert.equal(getDailyLogFilename(midnightBoundary, 'America/New_York'), '07Aug26');
+    assert.equal(toDateKey(midnightBoundary, 'utc'), '2026-08-08');
+    assert.equal(toDateKey(midnightBoundary, 'America/New_York'), '2026-08-07');
+});
+
+test('logParser anchors MBOX and forwarding regexes against spoofed text (Issue #2)', () => {
+    assert.equal(
+        parseMboxSessionEvent('23:05:00 44.1.2.3:80 - HTTP: GET /MBOX (fake) login'),
+        null
+    );
+    assert.equal(
+        parseMboxSessionEvent('23:05:00 - banner says MBOX (evil) exit'),
+        null
+    );
+    assert.equal(
+        parseForwardingEvent('23:05:00 44.1.2.3:80 - HTTP: GET /fwd: starting evil'),
+        null
+    );
+    assert.equal(
+        parseForwardingEvent('unanchored fwd: starting evil'),
+        null
+    );
 });
 
 test('logParser redacts IPv4 and classifies JNOS lines', () => {
@@ -119,6 +148,51 @@ test('mailParser parses queue, full deliver, short deliver, and HOLD detection',
     assert.equal(dShort.type, 'deliver');
     assert.equal(dShort.to, 'tcpip');
     assert.equal(dShort.subject, '');
+});
+
+test('mailParser rejects crafted Subject spoofing of queue/HOLD entries (Issue #2)', () => {
+    const spoofed =
+        'Wed Aug  5 22:22:08 2026 deliver Msg-Id: 12346_N4SD@usa To: usa From: n4sd%n4sd.bbs@k1ymi.ampr.org Subject: hi queue job 999 To: hold From: w1aw%fake.bbs@evil';
+    const parsed = parseMailLogLine(spoofed);
+    assert.ok(parsed);
+    assert.equal(parsed.type, 'deliver');
+    assert.equal(parsed.to, 'usa');
+    assert.equal(parsed.from, 'n4sd%n4sd.bbs@k1ymi.ampr.org');
+    assert.equal(parsed.isHold, false);
+    assert.equal(parsed.dateKey, '2026-08-05');
+    assert.equal(parsed.timestamp, '22:22:08');
+    assert.equal(parsed.subject, 'hi queue job 999 To: hold From: w1aw%fake.bbs@evil');
+});
+
+test('parseHoldMboxHeaders ignores body lines starting with "From " and never leaks body text (Issue #1)', () => {
+    const repro = [
+        'From n2mh%n2mh.bbs@k1ymi.ampr.org Wed Aug  5 12:59:52 2026',
+        'Date: Wed, 05 Aug 2026 12:59:52 -0400',
+        'From: n2mh%n2mh.bbs@k1ymi.ampr.org',
+        'To: hold',
+        'Subject: Net tonight',
+        '',
+        'Hi all, quick note.',
+        'From the desk of W1AW: please check in before 8pm',
+        'Subject: secret body text that should never be shown',
+        'To: someone@example.com',
+        '',
+        'From another paragraph after blank line without timestamp',
+        'Subject: second secret body line',
+        '',
+        'more body'
+    ].join('\n');
+
+    const res = parseHoldMboxHeaders(repro);
+    assert.equal(res.count, 1);
+    assert.equal(res.messages.length, 1);
+    assert.equal(res.messages[0].from, 'n2mh%n2mh.bbs@k1ymi.ampr.org');
+    assert.equal(res.messages[0].subject, 'Net tonight');
+
+    const serialized = JSON.stringify(res);
+    assert.ok(!serialized.includes('secret body text'));
+    assert.ok(!serialized.includes('desk of W1AW'));
+    assert.ok(!serialized.includes('second secret'));
 });
 
 test('parseHoldMboxHeaders extracts count and headers without leaking message bodies', () => {

@@ -2,18 +2,13 @@
 
 const fs = require('fs');
 const path = require('path');
+const { toDateKey } = require('./parsers/logParser');
 
 const BUCKET_MS = 5 * 60 * 1000; // 5-minute intervals
 const MAX_BUCKETS = 288; // 24 hours
 const MAX_DAYS = 30;
-
-function toDateKey(ms = Date.now()) {
-    const d = new Date(ms);
-    const yyyy = d.getFullYear();
-    const mm = String(d.getMonth() + 1).padStart(2, '0');
-    const dd = String(d.getDate()).padStart(2, '0');
-    return `${yyyy}-${mm}-${dd}`;
-}
+const DAY_MS = 86400 * 1000;
+const DATE_KEY_REGEX = /^\d{4}-\d{2}-\d{2}$/;
 
 function emptyDay(dateKey) {
     return {
@@ -30,9 +25,66 @@ function emptyDay(dateKey) {
     };
 }
 
+function safeNonNegInt(val) {
+    const n = Number(val);
+    return Number.isFinite(n) && n >= 0 ? Math.floor(n) : 0;
+}
+
+function normalizeDay(dateKey, raw) {
+    const base = emptyDay(dateKey);
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return base;
+
+    base.mailQueued = safeNonNegInt(raw.mailQueued);
+    base.mailDelivered = safeNonNegInt(raw.mailDelivered);
+    base.mailHeld = safeNonNegInt(raw.mailHeld);
+    base.mboxLogins = safeNonNegInt(raw.mboxLogins);
+    base.peakMboxUsers = safeNonNegInt(raw.peakMboxUsers);
+    base.ax25V20Connects = safeNonNegInt(raw.ax25V20Connects);
+    base.ax25V22Connects = safeNonNegInt(raw.ax25V22Connects);
+
+    if (Array.isArray(raw.uniqueStations)) {
+        base.uniqueStations = Array.from(
+            new Set(raw.uniqueStations.filter((s) => typeof s === 'string' && s.trim().length > 0))
+        );
+    }
+
+    if (raw.interfaceBytes && typeof raw.interfaceBytes === 'object' && !Array.isArray(raw.interfaceBytes)) {
+        for (const [iface, val] of Object.entries(raw.interfaceBytes)) {
+            if (typeof iface === 'string' && iface.trim()) {
+                base.interfaceBytes[iface] = safeNonNegInt(val);
+            }
+        }
+    }
+
+    return base;
+}
+
+function normalizeInterfaceBuckets(raw) {
+    const normalized = {};
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return normalized;
+
+    for (const [iface, list] of Object.entries(raw)) {
+        if (typeof iface !== 'string' || !iface.trim() || !Array.isArray(list)) continue;
+        const clean = [];
+        for (const item of list) {
+            if (!item || typeof item !== 'object') continue;
+            const ts = Number(item.ts);
+            const delta = safeNonNegInt(item.delta);
+            if (Number.isFinite(ts) && ts > 0) {
+                clean.push({ ts, delta });
+            }
+        }
+        if (clean.length > 0) {
+            normalized[iface] = clean.slice(-MAX_BUCKETS);
+        }
+    }
+    return normalized;
+}
+
 class StatsStore {
     constructor(options = {}) {
         this.persistPath = options.persistPath || '';
+        this.timeZone = options.timeZone || 'local';
         this.now = options.now || (() => Date.now());
 
         // Per-station baseline for computing accurate deltas from AxHeardFile
@@ -55,12 +107,37 @@ class StatsStore {
         }
     }
 
-    _getDay(dateKey = toDateKey(this.now())) {
-        if (!this.daily[dateKey]) {
-            this.daily[dateKey] = emptyDay(dateKey);
+    _todayKey() {
+        return toDateKey(this.now(), this.timeZone);
+    }
+
+    /**
+     * Validates a candidate YYYY-MM-DD day key and clamps it to [today - MAX_DAYS, today + 1 day].
+     * Prevents malformed or ancient log timestamps from creating bogus buckets and pruning real days.
+     */
+    _clampDateKey(candidateKey) {
+        const today = this._todayKey();
+        if (typeof candidateKey !== 'string' || !DATE_KEY_REGEX.test(candidateKey)) {
+            return today;
+        }
+        const candMs = Date.parse(`${candidateKey}T00:00:00Z`);
+        const todayMs = Date.parse(`${today}T00:00:00Z`);
+        if (!Number.isFinite(candMs) || !Number.isFinite(todayMs)) {
+            return today;
+        }
+        if (candMs < todayMs - MAX_DAYS * DAY_MS || candMs > todayMs + DAY_MS) {
+            return today;
+        }
+        return candidateKey;
+    }
+
+    _getDay(dateKey = this._todayKey()) {
+        const safeKey = this._clampDateKey(dateKey);
+        if (!this.daily[safeKey]) {
+            this.daily[safeKey] = emptyDay(safeKey);
             this._pruneOldDays();
         }
-        return this.daily[dateKey];
+        return this.daily[safeKey];
     }
 
     _pruneOldDays() {
@@ -80,7 +157,7 @@ class StatsStore {
 
         const nowMs = this.now();
         const bucketTs = Math.floor(nowMs / BUCKET_MS) * BUCKET_MS;
-        const day = this._getDay(toDateKey(nowMs));
+        const day = this._getDay(this._todayKey());
         const stationSet = new Set(day.uniqueStations);
 
         const isFirstSample = this.lastUptime === null;
@@ -99,7 +176,6 @@ class StatsStore {
 
             // Skip baseline diff on very first load so historical totals don't create a fake spike
             if (isFirstSample || prevVal === undefined) {
-                // Ensure the interface still appears in buckets with 0 so the UI knows it exists
                 if (!this.interfaceBuckets[entry.interface]) {
                     this.interfaceBuckets[entry.interface] = [{ ts: bucketTs, delta: 0 }];
                 }
@@ -136,7 +212,6 @@ class StatsStore {
             day.interfaceBytes[iface] = (day.interfaceBytes[iface] || 0) + delta;
         }
 
-        // Also prune buckets older than 24h across all interfaces
         const cutoff = nowMs - MAX_BUCKETS * BUCKET_MS;
         for (const iface of Object.keys(this.interfaceBuckets)) {
             const list = this.interfaceBuckets[iface];
@@ -151,7 +226,7 @@ class StatsStore {
 
     recordMailEvent(entry) {
         if (!entry) return;
-        const day = this._getDay(entry.dateKey || toDateKey(this.now()));
+        const day = this._getDay(this._clampDateKey(entry.dateKey));
         if (entry.type === 'queue') day.mailQueued += 1;
         else if (entry.type === 'deliver') day.mailDelivered += 1;
         if (entry.isHold) day.mailHeld += 1;
@@ -159,35 +234,35 @@ class StatsStore {
     }
 
     recordMboxLogin(currentCount) {
-        const day = this._getDay(toDateKey(this.now()));
+        const day = this._getDay(this._todayKey());
         day.mboxLogins += 1;
         if (currentCount > day.peakMboxUsers) day.peakMboxUsers = currentCount;
         this._dirty = true;
     }
 
     seedMboxDailyStats(loginCount, peakCount) {
-        const day = this._getDay(toDateKey(this.now()));
+        const day = this._getDay(this._todayKey());
         day.mboxLogins = Math.max(day.mboxLogins, loginCount || 0);
         day.peakMboxUsers = Math.max(day.peakMboxUsers, peakCount || 0);
         this._dirty = true;
     }
 
     recordAx25Connect(version) {
-        const day = this._getDay(toDateKey(this.now()));
+        const day = this._getDay(this._todayKey());
         if (version === 'v2.2' || version === 'vr2.2') day.ax25V22Connects += 1;
         else day.ax25V20Connects += 1;
         this._dirty = true;
     }
 
     getSnapshot() {
-        const todayKey = toDateKey(this.now());
-        const today = this._getDay(todayKey);
+        const today = this._getDay(this._todayKey());
 
         const dailyList = Object.keys(this.daily)
             .sort()
             .slice(-14)
             .map((k) => {
                 const d = this.daily[k];
+                const uniqueCount = Array.isArray(d.uniqueStations) ? d.uniqueStations.length : 0;
                 return {
                     date: d.date,
                     mailQueued: d.mailQueued,
@@ -197,7 +272,7 @@ class StatsStore {
                     peakMboxUsers: d.peakMboxUsers,
                     ax25V20Connects: d.ax25V20Connects,
                     ax25V22Connects: d.ax25V22Connects,
-                    uniqueStationsCount: d.uniqueStations.length,
+                    uniqueStationsCount: uniqueCount,
                     interfaceBytes: d.interfaceBytes
                 };
             });
@@ -207,7 +282,7 @@ class StatsStore {
             bucketMinutes: 5,
             today: {
                 ...today,
-                uniqueStationsCount: today.uniqueStations.length
+                uniqueStationsCount: Array.isArray(today.uniqueStations) ? today.uniqueStations.length : 0
             },
             interfaces: this.interfaceBuckets,
             daily: dailyList
@@ -218,16 +293,22 @@ class StatsStore {
         if (!this.persistPath || !fs.existsSync(this.persistPath)) return;
         try {
             const raw = JSON.parse(fs.readFileSync(this.persistPath, 'utf8'));
-            if (raw && typeof raw === 'object') {
-                if (raw.interfaceBuckets && typeof raw.interfaceBuckets === 'object') {
-                    this.interfaceBuckets = raw.interfaceBuckets;
+            if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return;
+
+            this.interfaceBuckets = normalizeInterfaceBuckets(raw.interfaceBuckets);
+            this.daily = {};
+
+            if (raw.daily && typeof raw.daily === 'object' && !Array.isArray(raw.daily)) {
+                for (const [key, dayVal] of Object.entries(raw.daily)) {
+                    if (!DATE_KEY_REGEX.test(key)) continue;
+                    this.daily[key] = normalizeDay(key, dayVal);
                 }
-                if (raw.daily && typeof raw.daily === 'object') {
-                    this.daily = raw.daily;
-                }
+                this._pruneOldDays();
             }
         } catch (err) {
-            console.error(`Failed to load stats from ${this.persistPath}:`, err.message);
+            console.error(`Failed to load stats from ${this.persistPath}, starting fresh:`, err.message);
+            this.interfaceBuckets = {};
+            this.daily = {};
         }
     }
 
@@ -268,5 +349,6 @@ class StatsStore {
 
 module.exports = {
     StatsStore,
-    toDateKey
+    toDateKey,
+    normalizeDay
 };

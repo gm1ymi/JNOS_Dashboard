@@ -61,6 +61,24 @@ function parsePositiveInt(val, fallback) {
     return Number.isFinite(n) && n > 0 ? n : fallback;
 }
 
+function parseTrustProxy(val) {
+    if (val === undefined || val === null || val === '' || val === false) return false;
+    if (val === true) return true;
+    if (typeof val === 'number' && Number.isInteger(val) && val >= 0) return val;
+    const s = String(val).trim();
+    if (/^\d+$/.test(s)) return parseInt(s, 10);
+    if (s.toLowerCase() === 'loopback') return 'loopback';
+    return parseBool(s, false);
+}
+
+function parseList(val) {
+    if (Array.isArray(val)) {
+        return val.map((item) => String(item).trim()).filter(Boolean);
+    }
+    if (typeof val !== 'string' || !val.trim()) return [];
+    return val.split(',').map((item) => item.trim()).filter(Boolean);
+}
+
 function loadConfig(options = {}) {
     const baseDir = options.baseDir || path.resolve(__dirname, '..');
     const env = options.env || process.env;
@@ -74,15 +92,11 @@ function loadConfig(options = {}) {
         return fallback;
     };
 
-    const rawTrustProxy = pick('TRUST_PROXY', 'trustProxy', false);
-    const trustProxy = rawTrustProxy === 'loopback' || rawTrustProxy === '1'
-        ? rawTrustProxy
-        : parseBool(rawTrustProxy, false);
-
     return {
         port: parsePositiveInt(pick('PORT', 'port', 3000), 3000),
         host: String(pick('HOST', 'host', '0.0.0.0')),
         stationCallsign: String(pick('STATION_CALLSIGN', 'stationCallsign', '')).trim(),
+        logTz: String(pick('LOG_TZ', 'logTz', 'local')).trim() || 'local',
         logDir: String(pick('LOG_DIR', 'logDir', '/jnos/logs')),
         heardFilePath: String(pick('HEARD_FILE_PATH', 'heardFilePath', '/jnos/AxHeardFile')),
         mailLogPath: String(pick('MAIL_LOG_PATH', 'mailLogPath', '/jnos/spool/mail.log')),
@@ -96,19 +110,36 @@ function loadConfig(options = {}) {
             pick('AX25_SESSION_TTL_SECONDS', 'ax25SessionTtlSeconds', 900),
             900
         ),
+        netromMaxPassiveNodes: parsePositiveInt(
+            pick('NETROM_MAX_PASSIVE_NODES', 'netromMaxPassiveNodes', 500),
+            500
+        ),
+        netromPassiveTtlSeconds: parsePositiveInt(
+            pick('NETROM_PASSIVE_TTL_SECONDS', 'netromPassiveTtlSeconds', 86400),
+            86400
+        ),
         staleHeardSeconds: parsePositiveInt(
             pick('STALE_HEARD_SECONDS', 'staleHeardSeconds', 900),
             900
         ),
         logSizeWarnMb: parsePositiveInt(pick('LOG_SIZE_WARN_MB', 'logSizeWarnMb', 50), 50),
+        maxLogApiMb: parsePositiveInt(pick('MAX_LOG_API_MB', 'maxLogApiMb', 25), 25),
+        apiRateLimitPerMin: parsePositiveInt(
+            pick('API_RATE_LIMIT_PER_MIN', 'apiRateLimitPerMin', 60),
+            60
+        ),
+        maxWsClients: parsePositiveInt(pick('MAX_WS_CLIENTS', 'maxWsClients', 100), 100),
+        allowedOrigins: parseList(pick('ALLOWED_ORIGINS', 'allowedOrigins', '')),
         heardMetricLabel: String(pick('HEARD_METRIC_LABEL', 'heardMetricLabel', 'Bytes')).trim() || 'Bytes',
         exposeHoldHeaders: parseBool(pick('EXPOSE_HOLD_HEADERS', 'exposeHoldHeaders', true), true),
         redactIps: parseBool(pick('REDACT_IPS', 'redactIps', false), false),
-        trustProxy
+        disallowRobots: parseBool(pick('DISALLOW_ROBOTS', 'disallowRobots', true), true),
+        trustProxy: parseTrustProxy(pick('TRUST_PROXY', 'trustProxy', false))
     };
 }
 
 module.exports = {
     loadConfig,
-    parseEnvFile
+    parseEnvFile,
+    parseTrustProxy
 };

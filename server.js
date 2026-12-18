@@ -16,32 +16,74 @@ const { createTraceWatcher } = require('./src/watchers/traceWatcher');
 const { createHealthMonitor } = require('./src/watchers/healthMonitor');
 const { createApiRouter } = require('./src/routes/api');
 
+function isAllowedWsOrigin(req, allowedOrigins = []) {
+    const origin = req.headers.origin;
+    if (!origin) return true; // Non-browser / same-origin clients that omit Origin
+
+    let parsedOrigin;
+    try {
+        parsedOrigin = new URL(origin);
+    } catch {
+        return false;
+    }
+
+    const reqHost = String(req.headers.host || '').trim().toLowerCase();
+    if (reqHost && parsedOrigin.host.toLowerCase() === reqHost) {
+        return true;
+    }
+
+    const normalizedAllowed = allowedOrigins.map((o) => String(o).trim().toLowerCase()).filter(Boolean);
+    return normalizedAllowed.includes(parsedOrigin.origin.toLowerCase());
+}
+
 function createDashboardApp(configOverrides = {}) {
     const config = { ...loadConfig(), ...configOverrides };
 
     const app = express();
-    if (config.trustProxy) {
+    if (config.trustProxy !== false) {
         app.set('trust proxy', config.trustProxy);
     }
     app.disable('x-powered-by');
 
-    // Read-only public security headers (zero extra dependencies)
+    // Read-only security headers (zero extra dependencies)
     app.use((req, res, next) => {
         res.setHeader(
             'Content-Security-Policy',
-            "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' ws: wss:; object-src 'none'; base-uri 'self'; frame-ancestors 'self'"
+            "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'self'"
         );
         res.setHeader('X-Content-Type-Options', 'nosniff');
         res.setHeader('X-Frame-Options', 'SAMEORIGIN');
         res.setHeader('Referrer-Policy', 'no-referrer');
+        if (config.disallowRobots) {
+            res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+        }
         next();
     });
 
+    if (config.disallowRobots) {
+        app.get('/robots.txt', (req, res) => {
+            res.type('text/plain').send('User-agent: *\nDisallow: /\n');
+        });
+    }
+
     const server = http.createServer(app);
-    const io = new Server(server);
+    const maxWsClients = Math.max(1, Number(config.maxWsClients) || 100);
+    const io = new Server(server, {
+        maxHttpBufferSize: 1e4, // 10 KB — strictly read-only clients never upload payloads
+        allowRequest: (req, callback) => {
+            if (!isAllowedWsOrigin(req, config.allowedOrigins)) {
+                return callback('Cross-origin WebSocket connection rejected', false);
+            }
+            if (io.engine && io.engine.clientsCount >= maxWsClients) {
+                return callback('Maximum concurrent viewers reached', false);
+            }
+            return callback(null, true);
+        }
+    });
 
     const statsStore = new StatsStore({
-        persistPath: config.statsDataPath
+        persistPath: config.statsDataPath,
+        timeZone: config.logTz
     });
 
     const heardWatcher = createHeardWatcher({ config, io, statsStore });
@@ -132,6 +174,13 @@ function createDashboardApp(configOverrides = {}) {
 
 // Only start listening when invoked directly (`node server.js`)
 if (require.main === module) {
+    process.on('unhandledRejection', (reason) => {
+        console.error('Unhandled promise rejection:', reason);
+    });
+    process.on('uncaughtException', (err) => {
+        console.error('Uncaught exception:', err);
+    });
+
     const dashboard = createDashboardApp();
     const { server, io, config, closeAll } = dashboard;
 
@@ -162,4 +211,4 @@ if (require.main === module) {
     process.on('SIGTERM', () => shutdown('SIGTERM'));
 }
 
-module.exports = { createDashboardApp };
+module.exports = { createDashboardApp, isAllowedWsOrigin };

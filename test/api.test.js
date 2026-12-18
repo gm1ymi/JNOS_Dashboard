@@ -6,7 +6,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
-const { createDashboardApp } = require('../server');
+const { createDashboardApp, isAllowedWsOrigin } = require('../server');
 const { getDailyLogFilename } = require('../src/parsers/logParser');
 
 test('Read-only REST API, security headers, IP redaction, and path traversal rejection', async () => {
@@ -55,12 +55,20 @@ test('Read-only REST API, security headers, IP redaction, and path traversal rej
     const baseUrl = `http://127.0.0.1:${port}`;
 
     try {
-        // 1. Static index + security headers
+        // 1. Static index + security headers (strict CSP connect-src 'self' & X-Robots-Tag)
         const homeRes = await fetch(`${baseUrl}/`);
         assert.equal(homeRes.status, 200);
         assert.equal(homeRes.headers.get('x-content-type-options'), 'nosniff');
         assert.equal(homeRes.headers.get('x-frame-options'), 'SAMEORIGIN');
-        assert.ok(homeRes.headers.get('content-security-policy').includes("script-src 'self'"));
+        assert.equal(homeRes.headers.get('x-robots-tag'), 'noindex, nofollow');
+        const csp = homeRes.headers.get('content-security-policy');
+        assert.ok(csp.includes("script-src 'self'"));
+        assert.ok(csp.includes("connect-src 'self';"));
+        assert.ok(!csp.includes('ws:'));
+
+        const robotsRes = await fetch(`${baseUrl}/robots.txt`);
+        assert.equal(robotsRes.status, 200);
+        assert.ok((await robotsRes.text()).includes('Disallow: /'));
 
         // 2. Strictly read-only: POST/DELETE rejected with 405
         const postRes = await fetch(`${baseUrl}/api/health`, { method: 'POST' });
@@ -105,6 +113,66 @@ test('Read-only REST API, security headers, IP redaction, and path traversal rej
         assert.equal(statsRes.status, 200);
         const stats = await statsRes.json();
         assert.equal(stats.bucketMinutes, 5);
+    } finally {
+        dashboard.closeAll();
+        dashboard.io.close();
+        await new Promise((resolve) => dashboard.server.close(resolve));
+        fs.rmSync(tmpRoot, { recursive: true, force: true });
+    }
+});
+
+test('Public hardening: /api/logs size limit (413), API rate limit (429), and WS origin checks (Issue #9)', async () => {
+    assert.equal(
+        isAllowedWsOrigin({ headers: { host: '44.68.180.11:3000', origin: 'http://44.68.180.11:3000' } }),
+        true
+    );
+    assert.equal(
+        isAllowedWsOrigin({ headers: { host: '44.68.180.11:3000', origin: 'https://evil.example' } }),
+        false
+    );
+    assert.equal(
+        isAllowedWsOrigin(
+            { headers: { host: '127.0.0.1:3000', origin: 'https://jnos.k1ymi.org' } },
+            ['https://jnos.k1ymi.org']
+        ),
+        true
+    );
+
+    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'jnos-limit-test-'));
+    const logDir = path.join(tmpRoot, 'logs');
+    fs.mkdirSync(logDir, { recursive: true });
+    // Create a ~1.2 MB daily log file and set maxLogApiMb = 1
+    const bigLog = '01Aug26';
+    fs.writeFileSync(path.join(logDir, bigLog), '22:00:00 - test line\n'.repeat(65000), 'utf8');
+
+    const dashboard = createDashboardApp({
+        logDir,
+        heardFilePath: path.join(tmpRoot, 'AxHeardFile'),
+        mailLogPath: path.join(tmpRoot, 'mail.log'),
+        traceLogPath: path.join(tmpRoot, 'trace.log'),
+        mqueueDir: path.join(tmpRoot, 'mqueue'),
+        mailSpoolDir: path.join(tmpRoot, 'mail'),
+        maxLogApiMb: 1,
+        apiRateLimitPerMin: 2
+    });
+
+    await new Promise((resolve) => dashboard.server.listen(0, '127.0.0.1', resolve));
+    const { port } = dashboard.server.address();
+    const baseUrl = `http://127.0.0.1:${port}`;
+
+    try {
+        // 1st request: oversized log rejected with 413
+        const bigRes = await fetch(`${baseUrl}/api/logs/${bigLog}`);
+        assert.equal(bigRes.status, 413);
+
+        // 2nd request: allowed (count=2)
+        const okRes = await fetch(`${baseUrl}/api/config`);
+        assert.equal(okRes.status, 200);
+
+        // 3rd request within window: rate-limited with 429
+        const limitRes = await fetch(`${baseUrl}/api/config`);
+        assert.equal(limitRes.status, 429);
+        assert.equal(limitRes.headers.get('retry-after'), '60');
     } finally {
         dashboard.closeAll();
         dashboard.io.close();

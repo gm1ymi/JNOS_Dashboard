@@ -4,13 +4,72 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
 const DAILY_LOG_FILENAME_REGEX = /^\d{2}(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\d{2}$/;
 
 /**
- * Generates JNOS's daily log filename format, e.g. "07Aug26".
+ * Extracts { year, monthIndex, day } from a Date in 'local', 'utc', or an IANA timezone.
  */
-function getDailyLogFilename(date = new Date()) {
-    const day = String(date.getDate()).padStart(2, '0');
-    const monthStr = MONTHS[date.getMonth()];
-    const year = String(date.getFullYear()).slice(-2);
-    return `${day}${monthStr}${year}`;
+function getDateParts(date = new Date(), timeZone = 'local') {
+    const d = date instanceof Date ? date : new Date(date);
+    const tz = String(timeZone || 'local').trim();
+    const lower = tz.toLowerCase();
+
+    if (!tz || lower === 'local') {
+        return {
+            year: d.getFullYear(),
+            monthIndex: d.getMonth(),
+            day: d.getDate()
+        };
+    }
+
+    if (lower === 'utc' || lower === 'gmt') {
+        return {
+            year: d.getUTCFullYear(),
+            monthIndex: d.getUTCMonth(),
+            day: d.getUTCDate()
+        };
+    }
+
+    try {
+        const parts = new Intl.DateTimeFormat('en-US', {
+            timeZone: tz,
+            year: 'numeric',
+            month: '2-digit',
+            day: '2-digit'
+        }).formatToParts(d);
+        const year = parseInt(parts.find((p) => p.type === 'year')?.value, 10);
+        const month = parseInt(parts.find((p) => p.type === 'month')?.value, 10);
+        const day = parseInt(parts.find((p) => p.type === 'day')?.value, 10);
+        if (Number.isFinite(year) && Number.isFinite(month) && Number.isFinite(day)) {
+            return { year, monthIndex: month - 1, day };
+        }
+    } catch {
+        // Invalid IANA timezone string: fall back cleanly to local time
+    }
+
+    return {
+        year: d.getFullYear(),
+        monthIndex: d.getMonth(),
+        day: d.getDate()
+    };
+}
+
+/**
+ * Formats a timestamp/Date as YYYY-MM-DD in the configured timezone.
+ */
+function toDateKey(dateOrMs = Date.now(), timeZone = 'local') {
+    const { year, monthIndex, day } = getDateParts(dateOrMs, timeZone);
+    const mm = String(monthIndex + 1).padStart(2, '0');
+    const dd = String(day).padStart(2, '0');
+    return `${year}-${mm}-${dd}`;
+}
+
+/**
+ * Generates JNOS's daily log filename format, e.g. "07Aug26", in the configured timezone.
+ */
+function getDailyLogFilename(date = new Date(), timeZone = 'local') {
+    const { year, monthIndex, day } = getDateParts(date, timeZone);
+    const dd = String(day).padStart(2, '0');
+    const monthStr = MONTHS[monthIndex];
+    const yy = String(year).slice(-2);
+    return `${dd}${monthStr}${yy}`;
 }
 
 /**
@@ -38,13 +97,14 @@ function classifyLogLine(line) {
 
 /**
  * Extracts MBOX session login/exit events from a JNOS daily log line.
- * Example:
- *   "22:59:32 44.68.180.11:45266 - MBOX (k1ymi) login"
- *   "23:01:43 44.68.180.11:45266 - MBOX (k1ymi) exit"
+ * Anchored to the leading HH:MM:SS [peer] - prefix so user-supplied text
+ * echoed elsewhere on a log line cannot spoof MBox user state.
  */
 function parseMboxSessionEvent(line) {
     if (typeof line !== 'string') return null;
-    const m = line.match(/MBOX \(([^)]+)\)\s+(login|exit|disconnect|killed)\b/i);
+    const m = line.match(
+        /^\d{2}:\d{2}:\d{2}\s+(?:\S+\s+)?-\s+MBOX \(([^)]+)\)\s+(login|exit|disconnect|killed)\s*$/i
+    );
     if (!m) return null;
 
     const callsign = m[1].trim().toUpperCase();
@@ -94,42 +154,44 @@ function extractLogTime(line) {
 
 /**
  * Parses BBS forwarding activity lines from the daily JNOS log.
- * Examples seen in JNOS 2.0 logs:
- *   "22:59:11 - AT command: mbox kick n2nov+|2106+"
- *   "23:01:13 - fwd: starting k2jji (k2jji,#1)"
- *   "23:02:10 44.x.x.x:23 - MBOX (k2jji) fwd exit"
- *   "23:02:10 - fwd: k2jji failed / timeout / refused"
+ * Anchored to the leading JNOS timestamp + "-" delimiter to prevent spoofing.
  */
 function parseForwardingEvent(line) {
     if (typeof line !== 'string') return null;
-    const time = extractLogTime(line);
+    const prefixMatch = line.match(/^(\d{2}:\d{2}:\d{2})\s+(?:\S+\s+)?-\s+(.+)$/);
+    if (!prefixMatch) return null;
+
+    const time = prefixMatch[1];
+    const body = prefixMatch[2].trim();
 
     // AT command: mbox kick <partner> (strip optional trailing +|1234+ job tag)
-    let m = line.match(/AT command:\s*mbox kick\s+([a-z0-9-]+)(?:\+\|\d+\+)?/i);
+    let m = body.match(/^AT command:\s*mbox kick\s+([a-z0-9-]+)(?:\+\|\d+\+)?\s*$/i);
     if (m) {
         return { partner: m[1].toUpperCase(), action: 'kick', time, detail: 'mbox kick scheduled' };
     }
 
     // fwd: starting <partner> (...)
-    m = line.match(/\bfwd:\s*starting\s+([a-z0-9-]+)/i);
+    m = body.match(/^fwd:\s*starting\s+([a-z0-9-]+)\b/i);
     if (m) {
-        return { partner: m[1].toUpperCase(), action: 'start', time, detail: line.trim() };
+        return { partner: m[1].toUpperCase(), action: 'start', time, detail: body };
     }
 
     // fwd: <partner> <failure keywords>
-    m = line.match(/\bfwd:\s*(?:connect\s+to\s+)?([a-z0-9-]+)\b.*?\b(fail(?:ed)?|timeout|refused|abort(?:ed)?|error|unreachable)\b/i);
+    m = body.match(
+        /^fwd:\s*(?:connect\s+to\s+)?([a-z0-9-]+)\b.*?\b(fail(?:ed)?|timeout|refused|abort(?:ed)?|error|unreachable)\b/i
+    );
     if (m) {
         return { partner: m[1].toUpperCase(), action: 'fail', time, detail: m[2].toLowerCase() };
     }
 
     // fwd: <partner> <completion keywords>
-    m = line.match(/\bfwd:\s*([a-z0-9-]+)\b.*?\b(done|complete(?:d)?|finished|exit|no mail|sent)\b/i);
+    m = body.match(/^fwd:\s*([a-z0-9-]+)\b.*?\b(done|complete(?:d)?|finished|exit|no mail|sent)\b/i);
     if (m) {
         return { partner: m[1].toUpperCase(), action: 'complete', time, detail: m[2].toLowerCase() };
     }
 
-    // MBOX (<partner>) fwd exit / exit while partner is tracked
-    m = line.match(/MBOX \(([^)]+)\)\s+fwd\s+(exit|done|complete)/i);
+    // MBOX (<partner>) fwd exit / done / complete
+    m = body.match(/^MBOX \(([^)]+)\)\s+fwd\s+(exit|done|complete)\s*$/i);
     if (m) {
         return { partner: m[1].trim().toUpperCase(), action: 'complete', time, detail: 'fwd exit' };
     }
@@ -206,6 +268,8 @@ function serializeForwardingMap(partnerMap) {
 
 module.exports = {
     DAILY_LOG_FILENAME_REGEX,
+    getDateParts,
+    toDateKey,
     getDailyLogFilename,
     isValidDailyLogFilename,
     redactIpv4,

@@ -75,3 +75,47 @@ test('StatsStore computes per-interface deltas, handles JNOS restarts, and persi
     reloaded.close();
     fs.rmSync(tmpDir, { recursive: true, force: true });
 });
+
+test('StatsStore normalizes corrupt/legacy stats.json and clamps bogus mail dateKeys (Issue #6)', () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'jnos-stats-corrupt-'));
+    const statsFile = path.join(tmpDir, 'stats.json');
+    const now = new Date('2026-08-07T12:00:00Z').getTime();
+
+    try {
+        // Legacy/partial day missing uniqueStations and invalid numeric types
+        fs.writeFileSync(
+            statsFile,
+            JSON.stringify({
+                interfaceBuckets: { axip0: [{ ts: now, delta: 100 }, { bad: true }], badIface: 'nope' },
+                daily: {
+                    '2026-08-07': { mailDelivered: 5 },
+                    'not-a-date': { mailDelivered: 99 }
+                }
+            }),
+            'utf8'
+        );
+
+        const store = new StatsStore({ persistPath: statsFile, timeZone: 'utc', now: () => now });
+        const snap = store.getSnapshot();
+        assert.equal(snap.today.mailDelivered, 5);
+        assert.equal(snap.today.uniqueStationsCount, 0);
+        assert.equal(snap.daily.length, 1);
+
+        // Out-of-range mail dateKeys must be clamped to today rather than creating bogus buckets
+        store.recordMailEvent({ type: 'deliver', isHold: false, dateKey: '1999-01-01' });
+        store.recordMailEvent({ type: 'queue', isHold: false, dateKey: '2099-12-31' });
+        const after = store.getSnapshot();
+        assert.equal(after.daily.length, 1);
+        assert.equal(after.today.mailDelivered, 6);
+        assert.equal(after.today.mailQueued, 1);
+        store.close();
+
+        // Completely malformed JSON falls back cleanly without throwing
+        fs.writeFileSync(statsFile, '{not valid json', 'utf8');
+        const store2 = new StatsStore({ persistPath: statsFile, timeZone: 'utc', now: () => now });
+        assert.equal(store2.getSnapshot().today.mailDelivered, 0);
+        store2.close();
+    } finally {
+        fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+});

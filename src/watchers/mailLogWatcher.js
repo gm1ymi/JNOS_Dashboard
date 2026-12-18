@@ -3,6 +3,7 @@
 const fs = require('fs');
 const { Tail } = require('tail');
 const { parseMailLogLine } = require('../parsers/mailParser');
+const { readTailLines } = require('../utils/fileTail');
 
 function createMailLogWatcher({ config, io, statsStore }) {
     let mailTail = null;
@@ -10,21 +11,16 @@ function createMailLogWatcher({ config, io, statsStore }) {
     let holdEventsSeen = 0;
 
     function seedRecent() {
-        try {
-            const lines = fs
-                .readFileSync(config.mailLogPath, 'utf8')
-                .split(/\r?\n/)
-                .filter((l) => l.length > 0);
-
-            const seedSlice = lines.slice(-Math.min(50, config.maxLogHistory));
-            for (const line of seedSlice) {
+        const seedLines = readTailLines(config.mailLogPath, Math.min(50, config.maxLogHistory));
+        for (const line of seedLines) {
+            try {
                 const parsed = parseMailLogLine(line);
                 if (!parsed) continue;
                 mailHistory.push(parsed);
                 if (parsed.isHold) holdEventsSeen += 1;
+            } catch (err) {
+                console.error('Error seeding mail log line:', err.message);
             }
-        } catch (err) {
-            console.error(`Failed to seed mail log ${config.mailLogPath}:`, err.message);
         }
     }
 
@@ -37,19 +33,23 @@ function createMailLogWatcher({ config, io, statsStore }) {
         try {
             mailTail = new Tail(config.mailLogPath, { follow: true, fromBeginning: false });
             mailTail.on('line', (line) => {
-                const parsed = parseMailLogLine(line);
-                if (!parsed) return;
+                try {
+                    const parsed = parseMailLogLine(line);
+                    if (!parsed) return;
 
-                mailHistory.push(parsed);
-                if (mailHistory.length > config.maxLogHistory) mailHistory.shift();
-                if (parsed.isHold) holdEventsSeen += 1;
+                    mailHistory.push(parsed);
+                    if (mailHistory.length > config.maxLogHistory) mailHistory.shift();
+                    if (parsed.isHold) holdEventsSeen += 1;
 
-                if (statsStore) {
-                    statsStore.recordMailEvent(parsed);
-                    io.emit('stats_update', statsStore.getSnapshot());
+                    if (statsStore) {
+                        statsStore.recordMailEvent(parsed);
+                        io.emit('stats_update', statsStore.getSnapshot());
+                    }
+
+                    io.emit('mail_update', parsed);
+                } catch (err) {
+                    console.error('Error processing mail log line:', err.message);
                 }
-
-                io.emit('mail_update', parsed);
             });
             mailTail.on('error', (err) => {
                 console.error('Mail log tail error:', err.message);

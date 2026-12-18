@@ -4,7 +4,7 @@
   "description": "Strictly read-only real-time web dashboard for JNOS 2.0 packet radio software",
   "main": "server.js",
   "engines": {
-    "node": ">=20.0.0"
+    "node": ">=22.0.0"
   },
   "scripts": {
     "start": "node server.js",

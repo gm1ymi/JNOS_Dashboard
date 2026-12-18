@@ -7,20 +7,28 @@ Wants=network-online.target
 Type=simple
 User=jnosuser
 Group=jnosuser
-WorkingDirectory=/home/jnosuser/JNOS_Dashboard
-EnvironmentFile=-/home/jnosuser/JNOS_Dashboard/.env
+WorkingDirectory=/opt/jnos-dashboard
+EnvironmentFile=-/opt/jnos-dashboard/.env
 ExecStart=/usr/bin/node server.js
 Restart=on-failure
 RestartSec=5
 
-# Read-only security hardening
+# Read-only & sandbox security hardening
 NoNewPrivileges=true
 PrivateTmp=true
+PrivateDevices=true
 ProtectSystem=strict
 ProtectHome=read-only
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+CapabilityBoundingSet=
+SystemCallFilter=@system-service
+MemoryMax=256M
 ReadOnlyPaths=/jnos
 # Uncomment below if STATS_DATA_PATH points inside ./data:
-# ReadWritePaths=/home/jnosuser/JNOS_Dashboard/data
+# ReadWritePaths=/opt/jnos-dashboard/data
 
 [Install]
 WantedBy=multi-user.target
