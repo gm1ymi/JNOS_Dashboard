@@ -19,6 +19,7 @@ const spoolBadgeEl = document.getElementById('spool-badge');
 const healthBadgeEl = document.getElementById('health-badge');
 const connStatusEl = document.getElementById('conn-status');
 const themeSelectEl = document.getElementById('theme-select');
+const logoutBtn = document.getElementById('logout-btn');
 
 const alerts = createAlertsManager();
 const consolePanel = createConsolePanel();
@@ -128,6 +129,23 @@ socket.on('disconnect', () => {
     connStatusEl.title = 'Disconnected — retrying...';
 });
 
+socket.on('connect_error', (err) => {
+    if (err && /authentication required/i.test(String(err.message || ''))) {
+        window.location.assign('/login');
+    }
+});
+
+logoutBtn.addEventListener('click', async () => {
+    try {
+        await fetch('/logout', {
+            method: 'POST',
+            headers: { Accept: 'application/json' }
+        });
+    } finally {
+        window.location.assign('/login');
+    }
+});
+
 // --- Config Info ---
 socket.on('config_info', (cfg) => {
     if (!cfg) return;
@@ -139,6 +157,7 @@ socket.on('config_info', (cfg) => {
         heardPanel.setMetricLabel(cfg.heardMetricLabel);
         chartsPanel.setMetricLabel(cfg.heardMetricLabel);
     }
+    logoutBtn.classList.toggle('hidden', !cfg.authEnabled);
 });
 
 // --- Data Subscriptions ---

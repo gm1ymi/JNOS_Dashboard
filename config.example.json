@@ -25,5 +25,10 @@
   "exposeHoldHeaders": true,
   "redactIps": false,
   "disallowRobots": true,
-  "trustProxy": false
+  "trustProxy": false,
+  "authEnabled": "auto",
+  "authUsername": "",
+  "authPasswordHash": "",
+  "authSessionHours": 24,
+  "authCookieSecure": "auto"
 }

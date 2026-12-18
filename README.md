@@ -11,6 +11,7 @@ A **strictly read-only**, real-time web console for [JNOS 2.0](https://www.lange
 - **BBS / Mailbox, Held Mail, Forwarding & Spool Monitor** — parsed `queue`/`deliver` events from `mail.log` (highlighting `HOLD` deliveries), a dedicated **Held** tab showing message count and `Date`/`From`/`To`/`Subject` headers from `/jnos/spool/mail/hold.txt` (stops at the first blank line so bodies are never displayed; configurable via `EXPOSE_HOLD_HEADERS`), live **Forwarding Partner** status table parsed from daily logs, and read-only `/jnos/spool/mqueue` job count monitoring.
 - **24h Traffic Sparklines & Daily Rollups** — per-interface 5-minute traffic delta sparklines computed from `AxHeardFile` (resilient to JNOS counter resets) plus daily counters for mail, MBox logins, unique stations, and AX.25 connects.
 - **Ops Health & Watchdog** — live `/jnos` disk usage bar, `trace.log`/`mail.log` file size warnings, `AxHeardFile` staleness watchdog, and a `GET /api/health` endpoint for external monitors.
+- **Authentication (Login)** — built-in CRT `/login` page with salted `scrypt` password hashing (`npm run hash-password`), `HttpOnly` server-side session cookies, brute-force lockout, and a **Logout** button—protecting HTML, all `/api/*` endpoints (including `/api/health`), and Socket.IO WebSockets.
 - **CRT Themes, Maximize & Opt-In Alerts** — switch between Phosphor Green, Amber CRT, and Modern Dark; maximize any panel (`Esc` to restore); responsive mobile layout; optional local browser sound/desktop alerts for watched callsigns, MBox logins, held mail, or JNOS restarts.
 
 ## Requirements
@@ -96,9 +97,31 @@ Start against your live JNOS files:
 npm start
 ```
 
+## Authentication (Login Protection)
+
+To protect the entire dashboard (HTML, `/api/*` including `/api/health`, and WebSocket streams) behind the built-in CRT login page:
+
+1. Generate a salted `scrypt` password hash on the server:
+   ```bash
+   cd /opt/jnos-dashboard
+   npm run hash-password
+   ```
+2. Add the printed lines to your `.env` file (and restrict permissions to `chmod 600 .env`):
+   ```env
+   AUTH_ENABLED=true
+   AUTH_USERNAME=sysop
+   AUTH_PASSWORD_HASH=scrypt$...
+   AUTH_SESSION_HOURS=24
+   ```
+3. Restart the service (`sudo systemctl restart jnos_dashboard`).
+
+- Setting `AUTH_ENABLED=true` fails closed (`503`) if credentials are missing so the dashboard is never silently exposed.
+- After 5 failed login attempts from an IP within 15 minutes, `/login` temporarily locks out that IP (`429`).
+- `AUTH_COOKIE_SECURE=auto` (default) works over plain HTTP on a local/44net network and automatically adds the `Secure` cookie flag when served over HTTPS (or behind a trusted HTTPS reverse proxy).
+
 ## Security & Network Exposure Notes
 
-The dashboard has **no write endpoints, no authentication, and no built-in TLS**. While it is strictly read-only, be aware of what it displays to anyone who can reach its port:
+The dashboard has **no write endpoints and no built-in TLS**. When login is disabled, be aware of what it displays to anyone who can reach its port:
 
 - Live `trace.log` lines (including packet payloads if JNOS `trace` is configured with data bitmasks like `0111`)
 - Daily console log lines (including peer IP addresses unless `REDACT_IPS=true`)

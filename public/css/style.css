@@ -701,6 +701,62 @@ body {
     color: var(--text-warn);
 }
 
+/* Login Page */
+.login-body {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 100vh;
+    height: auto;
+    padding: 16px;
+}
+
+.login-card {
+    width: 100%;
+    max-width: 380px;
+    background: var(--bg-panel);
+    border: 1px solid var(--border-primary);
+    padding: 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+}
+
+.login-header {
+    border-bottom: 1px dashed var(--border-primary);
+    padding-bottom: 10px;
+}
+
+.login-header h1 {
+    margin: 0 0 4px;
+    font-size: 1.25em;
+}
+
+.login-header p {
+    margin: 0;
+    font-size: 0.9em;
+}
+
+.login-form {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.login-error {
+    border: 1px solid var(--text-danger);
+    background: rgba(255, 77, 77, 0.12);
+    color: var(--text-danger);
+    padding: 8px 10px;
+    font-size: 0.9em;
+}
+
+.login-submit {
+    padding: 7px 12px;
+    font-size: 0.95em;
+    margin-top: 4px;
+}
+
 /* Responsive Mobile / Tablet Layout */
 @media (max-width: 960px) {
     body {

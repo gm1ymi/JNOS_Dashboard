@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="phosphor">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>JNOS 2.0 Terminal — Login</title>
+    <link rel="stylesheet" href="/css/style.css">
+</head>
+<body class="login-body">
+    <main class="login-card">
+        <div class="login-header">
+            <h1>JNOS 2.0 Web Console</h1>
+            <p class="muted">Authorized Access Required</p>
+        </div>
+
+        <div id="login-error" class="login-error hidden" role="alert"></div>
+
+        <form id="login-form" method="POST" action="/login" class="login-form" autocomplete="on">
+            <div class="form-group">
+                <label for="username">Username / Callsign</label>
+                <input
+                    id="username"
+                    name="username"
+                    type="text"
+                    class="ctrl-input full-width"
+                    autocomplete="username"
+                    required
+                    autofocus
+                >
+            </div>
+
+            <div class="form-group">
+                <label for="password">Password</label>
+                <input
+                    id="password"
+                    name="password"
+                    type="password"
+                    class="ctrl-input full-width"
+                    autocomplete="current-password"
+                    required
+                >
+            </div>
+
+            <button type="submit" class="ctrl-btn btn-primary login-submit">Sign In</button>
+        </form>
+    </main>
+
+    <script type="module" src="/js/login.js"></script>
+</body>
+</html>

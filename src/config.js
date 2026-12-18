@@ -79,6 +79,16 @@ function parseList(val) {
     return val.split(',').map((item) => item.trim()).filter(Boolean);
 }
 
+function parseTriState(val, fallback = 'auto') {
+    if (val === undefined || val === null || val === '') return fallback;
+    if (typeof val === 'boolean') return val;
+    const lower = String(val).trim().toLowerCase();
+    if (lower === 'auto') return 'auto';
+    if (['1', 'true', 'yes', 'on'].includes(lower)) return true;
+    if (['0', 'false', 'no', 'off'].includes(lower)) return false;
+    return fallback;
+}
+
 function loadConfig(options = {}) {
     const baseDir = options.baseDir || path.resolve(__dirname, '..');
     const env = options.env || process.env;
@@ -134,7 +144,17 @@ function loadConfig(options = {}) {
         exposeHoldHeaders: parseBool(pick('EXPOSE_HOLD_HEADERS', 'exposeHoldHeaders', true), true),
         redactIps: parseBool(pick('REDACT_IPS', 'redactIps', false), false),
         disallowRobots: parseBool(pick('DISALLOW_ROBOTS', 'disallowRobots', true), true),
-        trustProxy: parseTrustProxy(pick('TRUST_PROXY', 'trustProxy', false))
+        trustProxy: parseTrustProxy(pick('TRUST_PROXY', 'trustProxy', false)),
+        authEnabled: parseTriState(pick('AUTH_ENABLED', 'authEnabled', 'auto'), 'auto'),
+        authUsername: String(pick('AUTH_USERNAME', 'authUsername', '')).trim(),
+        authPasswordHash: String(pick('AUTH_PASSWORD_HASH', 'authPasswordHash', '')).trim(),
+        authPassword: String(pick('AUTH_PASSWORD', 'authPassword', '')),
+        authSessionHours: parsePositiveInt(pick('AUTH_SESSION_HOURS', 'authSessionHours', 24), 24),
+        authMaxFailedAttempts: parsePositiveInt(
+            pick('AUTH_MAX_FAILED_ATTEMPTS', 'authMaxFailedAttempts', 5),
+            5
+        ),
+        authCookieSecure: parseTriState(pick('AUTH_COOKIE_SECURE', 'authCookieSecure', 'auto'), 'auto')
     };
 }
 

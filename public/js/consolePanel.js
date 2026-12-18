@@ -131,6 +131,10 @@ export function createConsolePanel() {
         historyOutput.replaceChildren();
         try {
             const res = await fetch('/api/logs');
+            if (res.status === 401) {
+                window.location.assign('/login');
+                return;
+            }
             const data = await res.json();
             historyFileSelect.replaceChildren();
             if (!data.files || data.files.length === 0) {
