@@ -13,7 +13,7 @@
     "hash-password": "node scripts/hash-password.js"
   },
   "dependencies": {
-    "express": "^4.19.2",
+    "express": "^5.3.0",
     "socket.io": "^4.7.5",
     "tail": "^2.2.6"
   }
