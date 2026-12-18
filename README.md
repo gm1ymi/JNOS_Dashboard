@@ -32,7 +32,11 @@ Only three lightweight npm packages (no bundler, no database server):
 
 ## Installation
 
-### 1. Clone and install dependencies
+For a full, step-by-step guide covering JNOS 2.0 `autoexec.nos` configuration, read-only permissions/ACLs, login setup, hardened `systemd`, nginx/Caddy HTTPS reverse proxy, `logrotate`, and troubleshooting, see **[INSTALL.md](INSTALL.md)**.
+
+### Quick Start
+
+#### 1. Clone and install dependencies
 
 ```bash
 git clone https://github.com/gm1ymi/JNOS_Dashboard.git
