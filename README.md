@@ -52,7 +52,7 @@ nano .env
 Key options:
 - `HOST` / `PORT` — bind address and listen port (default `0.0.0.0` / `3000`). Set `HOST` to your `44.x.x.x` AMPRNet IP or `127.0.0.1` (behind a reverse proxy) if you want to restrict which interfaces can reach the dashboard.
 - `STATION_CALLSIGN` — optional callsign shown in the header/title (e.g., `K1YMI`)
-- `LOG_TZ` — timezone used to resolve JNOS daily log filenames (`DDMonYY`) and daily rollups (`local`, `utc`, or an IANA zone like `America/New_York`). Make sure this matches the timezone JNOS runs in (especially inside Docker, which defaults to UTC).
+- `LOG_TZ` — timezone used to resolve JNOS daily log filenames (`DDMonYY`) and daily rollups (`local`, `utc`, or an IANA zone like `America/New_York`). Make sure this matches the timezone JNOS runs in.
 - `LOG_DIR`, `HEARD_FILE_PATH`, `MAIL_LOG_PATH`, `TRACE_LOG_PATH`, `MQUEUE_DIR`, `MAIL_SPOOL_DIR`
 - `NETROM_FILE_PATH` — optional path to a periodically dumped NET/ROM nodes file
 - `STATS_DATA_PATH` — optional JSON path (e.g., `./data/stats.json`) to persist rolling traffic stats across restarts
@@ -152,20 +152,6 @@ sudo cp deploy/jnos-dashboard.service /etc/systemd/system/jnos_dashboard.service
 sudo nano /etc/systemd/system/jnos_dashboard.service  # adjust User and WorkingDirectory
 sudo systemctl daemon-reload
 sudo systemctl enable --now jnos_dashboard
-```
-
-### Docker (read-only `/jnos` mount)
-
-Set `TZ` (and/or `LOG_TZ`) to match your JNOS host timezone, and bind to loopback or a specific host interface IP:
-
-```bash
-docker build -f deploy/Dockerfile -t jnos-dashboard .
-docker run -d --name jnos-dashboard \
-  -p 127.0.0.1:3000:3000 \
-  -v /jnos:/jnos:ro \
-  -e TZ=America/New_York \
-  -e STATION_CALLSIGN=K1YMI \
-  jnos-dashboard
 ```
 
 ## Controlling log file growth
