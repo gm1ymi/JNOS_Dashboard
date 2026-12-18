@@ -151,11 +151,6 @@ body {
     color: var(--text-danger);
 }
 
-.credit {
-    font-size: 0.72em;
-    color: var(--text-muted);
-}
-
 /* Main 2x2 Grid */
 .dashboard-grid {
     flex: 1;

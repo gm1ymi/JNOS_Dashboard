@@ -1,7 +1,5 @@
 # JNOS 2.0 Web Dashboard
 
-> Vibe coded by K1YMI.
-
 A **strictly read-only**, real-time web console for [JNOS 2.0](https://www.langelaar.net/) packet radio systems. Tails your JNOS logs, spool metadata, and heard files and streams live updates over WebSockets—with zero frontend build step and minimal dependencies.
 
 ## Features
