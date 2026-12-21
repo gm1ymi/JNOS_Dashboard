@@ -173,10 +173,8 @@ function createApiRouter({ config, statsStore, healthMonitor }) {
 
             const categoryFilter = String(req.query.category || '').trim().toLowerCase();
             const queryFilter = String(req.query.q || '').trim().toLowerCase();
-            const limit = Math.min(
-                MAX_PAGE_LIMIT,
-                Math.max(1, parseInt(req.query.limit, 10) || 500)
-            );
+            const rawLimit = String(req.query.limit ?? '').trim().toLowerCase();
+            const returnAll = rawLimit === 'all' || rawLimit === '0';
             const offset = Math.max(0, parseInt(req.query.offset, 10) || 0);
 
             const matched = [];
@@ -191,7 +189,10 @@ function createApiRouter({ config, statsStore, healthMonitor }) {
             }
 
             const total = matched.length;
-            const page = matched.slice(offset, offset + limit);
+            const limit = returnAll
+                ? total
+                : Math.min(MAX_PAGE_LIMIT, Math.max(1, parseInt(rawLimit, 10) || 500));
+            const page = returnAll ? matched.slice(offset) : matched.slice(offset, offset + limit);
 
             return res.json({
                 filename,

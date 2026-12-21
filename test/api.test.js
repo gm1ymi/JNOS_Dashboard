@@ -180,3 +180,49 @@ test('Public hardening: /api/logs size limit (413), API rate limit (429), and WS
         fs.rmSync(tmpRoot, { recursive: true, force: true });
     }
 });
+
+test('Historical daily log API returns entire log when limit=all while preserving numeric pagination', async () => {
+    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'jnos-full-log-test-'));
+    const logDir = path.join(tmpRoot, 'logs');
+    fs.mkdirSync(logDir, { recursive: true });
+
+    const logFile = '20Dec26';
+    const totalLines = 1500;
+    const content = Array.from({ length: totalLines }, (_, i) => `12:00:00 - line #${i + 1}`).join('\n') + '\n';
+    fs.writeFileSync(path.join(logDir, logFile), content, 'utf8');
+
+    const dashboard = createDashboardApp({
+        logDir,
+        heardFilePath: path.join(tmpRoot, 'AxHeardFile'),
+        mailLogPath: path.join(tmpRoot, 'mail.log'),
+        traceLogPath: path.join(tmpRoot, 'trace.log'),
+        mqueueDir: path.join(tmpRoot, 'mqueue'),
+        mailSpoolDir: path.join(tmpRoot, 'mail')
+    });
+
+    await new Promise((resolve) => dashboard.server.listen(0, '127.0.0.1', resolve));
+    const { port } = dashboard.server.address();
+    const baseUrl = `http://127.0.0.1:${port}`;
+
+    try {
+        const allRes = await fetch(`${baseUrl}/api/logs/${logFile}?limit=all`);
+        assert.equal(allRes.status, 200);
+        const allData = await allRes.json();
+        assert.equal(allData.total, totalLines);
+        assert.equal(allData.entries.length, totalLines);
+        assert.equal(allData.entries[0].text, '12:00:00 - line #1');
+        assert.equal(allData.entries[totalLines - 1].text, `12:00:00 - line #${totalLines}`);
+
+        const pagedRes = await fetch(`${baseUrl}/api/logs/${logFile}?limit=100&offset=50`);
+        assert.equal(pagedRes.status, 200);
+        const pagedData = await pagedRes.json();
+        assert.equal(pagedData.total, totalLines);
+        assert.equal(pagedData.entries.length, 100);
+        assert.equal(pagedData.entries[0].text, '12:00:00 - line #51');
+    } finally {
+        dashboard.closeAll();
+        dashboard.io.close();
+        await new Promise((resolve) => dashboard.server.close(resolve));
+        fs.rmSync(tmpRoot, { recursive: true, force: true });
+    }
+});

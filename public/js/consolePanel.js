@@ -157,32 +157,71 @@ export function createConsolePanel() {
         }
     }
 
+    let historyRenderToken = 0;
+
     async function loadSelectedHistoryFile() {
         const filename = historyFileSelect.value;
         if (!filename) return;
         const cat = historyCatSelect.value || 'all';
         const q = historySearchInput.value.trim();
+        const renderToken = ++historyRenderToken;
 
         historyMeta.textContent = `Loading ${filename}...`;
         try {
-            const params = new URLSearchParams({ category: cat, limit: '1000' });
+            const params = new URLSearchParams({ category: cat, limit: 'all' });
             if (q) params.set('q', q);
             const res = await fetch(`/api/logs/${encodeURIComponent(filename)}?${params.toString()}`);
+            if (renderToken !== historyRenderToken) return;
+            if (res.status === 401) {
+                window.location.assign('/login');
+                return;
+            }
             const data = await res.json();
+            if (renderToken !== historyRenderToken) return;
             if (!res.ok) {
                 historyMeta.textContent = data.error || 'Unable to load log file.';
                 return;
             }
 
-            const frag = document.createDocumentFragment();
-            for (const entry of data.entries) {
-                frag.appendChild(createEntryEl(entry));
+            const entries = data.entries || [];
+            historyOutput.replaceChildren();
+
+            const CHUNK_SIZE = 2000;
+            if (entries.length <= CHUNK_SIZE) {
+                const frag = document.createDocumentFragment();
+                for (const entry of entries) {
+                    frag.appendChild(createEntryEl(entry));
+                }
+                historyOutput.appendChild(frag);
+                historyMeta.textContent = `Showing ${entries.length} of ${data.total} matching lines in ${data.filename}`;
+                historyOutput.scrollTop = historyOutput.scrollHeight;
+                return;
             }
-            historyOutput.replaceChildren(frag);
-            historyMeta.textContent = `Showing ${data.entries.length} of ${data.total} matching lines in ${data.filename}`;
-            historyOutput.scrollTop = historyOutput.scrollHeight;
+
+            // Render large logs in non-blocking chunks so the browser stays responsive
+            let idx = 0;
+            function appendNextChunk() {
+                if (renderToken !== historyRenderToken) return;
+                const end = Math.min(idx + CHUNK_SIZE, entries.length);
+                const frag = document.createDocumentFragment();
+                for (; idx < end; idx++) {
+                    frag.appendChild(createEntryEl(entries[idx]));
+                }
+                historyOutput.appendChild(frag);
+
+                if (idx < entries.length) {
+                    historyMeta.textContent = `Rendering ${idx.toLocaleString()} of ${data.total.toLocaleString()} lines in ${data.filename}...`;
+                    window.requestAnimationFrame(appendNextChunk);
+                } else {
+                    historyMeta.textContent = `Showing all ${entries.length.toLocaleString()} matching lines in ${data.filename}`;
+                    historyOutput.scrollTop = historyOutput.scrollHeight;
+                }
+            }
+            appendNextChunk();
         } catch {
-            historyMeta.textContent = 'Network error loading log file.';
+            if (renderToken === historyRenderToken) {
+                historyMeta.textContent = 'Network error loading log file.';
+            }
         }
     }
 
